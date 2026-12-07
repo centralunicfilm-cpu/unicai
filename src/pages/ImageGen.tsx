@@ -17,7 +17,7 @@ import MediaMetaEditor from "@/components/MediaMetaEditor";
 import { displayTitle, getMeta, matchesMeta, subscribeMeta } from "@/lib/mediaMeta";
 import TeamCodeGate from "@/components/TeamCodeGate";
 import UnicCodeGate from "@/components/UnicCodeGate";
-import { generateUnicImage, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
+import { generateUnicImage, SHOW_OTHER_ENGINES, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
 import { fetchAndCache, loadBlobUrl } from "@/lib/mediaCache";
 import { IMAGE_PREFILL_KEY } from "@/pages/Prompts";
 
@@ -69,6 +69,7 @@ export default function ImageGen() {
   const [galQuery, setGalQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [, setMetaTick] = useState(0);
+  const maxReferences = engine in UNIC_IMAGE_MODELS ? 4 : 5;
   const engineNoticeCount = useRef(0);
 
   useEffect(() => subscribeMeta(() => setMetaTick((t) => t + 1)), []);
@@ -303,10 +304,10 @@ export default function ImageGen() {
             <label className="text-xs font-semibold uppercase tracking-wider text-[hsl(var(--text-secondary))]">
               Imagens de Referência
             </label>
-            <span className="text-[10px] font-bold text-orange/70">{referenceImages.length}/5</span>
+            <span className="text-[10px] font-bold text-orange/70">{referenceImages.length}/{maxReferences}</span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {Array.from({ length: Math.min(referenceImages.length + 1, 5) }, (_, index) => {
+            {Array.from({ length: Math.max(referenceImages.length, Math.min(referenceImages.length + 1, maxReferences)) }, (_, index) => {
               const reference = referenceImages[index];
               return (
                 <ImageDropZone
@@ -323,7 +324,7 @@ export default function ImageGen() {
               );
             })}
           </div>
-          <p className="mt-2 text-[10px] text-white/30">Adicione até cinco imagens para orientar estilo, composição e personagens (até quatro na UNIC AI).</p>
+          <p className="mt-2 text-[10px] text-white/30">Adicione até {maxReferences === 4 ? "quatro" : "cinco"} imagens para orientar estilo, composição e personagens.</p>
         </div>
 
         <div className="space-y-8">
@@ -344,7 +345,7 @@ export default function ImageGen() {
             <div className="space-y-6">
               <div>
                 <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">UNIC AI</label>
-                <div className="mb-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                <div className={`grid grid-cols-2 sm:grid-cols-3 gap-2 ${SHOW_OTHER_ENGINES ? "mb-6" : ""}`}>
                   {unicEngines.map((e) => (
                     <button
                       key={e}
@@ -354,24 +355,28 @@ export default function ImageGen() {
                     </button>
                   ))}
                 </div>
-                <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Outras engines</label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                  {engines.map((e) => (
-                    <button
-                      key={e}
-                      onClick={() => selectEngine(e)}
-                      title={integratedEngines.has(e) ? `${e} disponível` : `${e}: integração de API pendente`}
-                      className={`relative min-h-14 px-3 py-2.5 rounded-xl text-[10px] font-bold tracking-wider transition-all uppercase ${engine === e ? "bg-orange text-white shadow-lg shadow-orange/20" : "bg-[hsl(var(--surface))] text-[hsl(var(--text-secondary))] border border-white/5 hover:border-orange/30"}`}>
-                      <span>{e}</span>
-                      {!integratedEngines.has(e) && (
-                        <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-white/20" aria-label="Integração pendente" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-2 text-[10px] text-white/30">
-                  O ponto discreto indica uma engine que ainda precisa da respectiva API.
-                </p>
+                {SHOW_OTHER_ENGINES && (
+                  <>
+                    <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Outras engines</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                      {engines.map((e) => (
+                        <button
+                          key={e}
+                          onClick={() => selectEngine(e)}
+                          title={integratedEngines.has(e) ? `${e} disponível` : `${e}: integração de API pendente`}
+                          className={`relative min-h-14 px-3 py-2.5 rounded-xl text-[10px] font-bold tracking-wider transition-all uppercase ${engine === e ? "bg-orange text-white shadow-lg shadow-orange/20" : "bg-[hsl(var(--surface))] text-[hsl(var(--text-secondary))] border border-white/5 hover:border-orange/30"}`}>
+                          <span>{e}</span>
+                          {!integratedEngines.has(e) && (
+                            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-white/20" aria-label="Integração pendente" />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-[10px] text-white/30">
+                      O ponto discreto indica uma engine que ainda precisa da respectiva API.
+                    </p>
+                  </>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Proporção</label>

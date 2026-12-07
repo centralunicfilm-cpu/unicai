@@ -16,3 +16,9 @@ rode o comando de novo: a senha antiga para de funcionar para todos.
 ## Limites
 
 Em `wrangler.toml`: `MAX_SIMULTANEAS`, `IMAGENS_DIA`, `VIDEOS_DIA` e `AUDIOS_DIA`, somando a equipe toda. Depois de mudar: `npx wrangler deploy`.
+
+## Falhas
+
+Painel Admin do site, em "Falhas da UNIC AI": últimas 100, guardadas por 30 dias.
+O código mostrado na mensagem de erro é o mesmo da lista. Também aparecem no
+Cloudflare (Worker `unic-ai`, aba de logs) ou ao vivo com `npx wrangler tail unic-ai`.

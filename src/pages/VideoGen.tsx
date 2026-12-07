@@ -11,7 +11,7 @@ import { generateVideoDirect, getRunwareKey, loadLocalHistory, saveLocalHistoryI
 import { cloudAIReady, generateVideoViaCloud } from "@/lib/cloudAI";
 import TeamCodeGate from "@/components/TeamCodeGate";
 import UnicCodeGate from "@/components/UnicCodeGate";
-import { generateUnicVideo, UNIC_VIDEO_MODELS } from "@/lib/unicAI";
+import { generateUnicVideo, SHOW_OTHER_ENGINES, UNIC_VIDEO_MODELS } from "@/lib/unicAI";
 import { publishToGallery } from "@/lib/localGallery";
 import { sendChatMessage } from "@/lib/localChat";
 import { forwardChatToHost, forwardGalleryToHost } from "@/lib/lanSync";
@@ -249,25 +249,27 @@ export default function VideoGen() {
 
             <div className="space-y-6">
               <div>
-                <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Engine</label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {engineFamilies.map((family) => (
-                    <button
-                      key={family.name}
-                      onClick={() => {
-                        setEngineFamily(family.name);
-                        selectEngine(family.versions[0]);
-                      }}
-                      className={`px-3 py-3 rounded-xl text-[10px] font-bold tracking-widest transition-all uppercase ${engineFamily === family.name ? "bg-orange text-white shadow-lg shadow-orange/20" : "bg-[hsl(var(--surface))] text-[hsl(var(--text-secondary))] border border-white/5 hover:border-orange/30"}`}
-                    >
-                      {family.name}
-                    </button>
-                  ))}
-                </div>
+                <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">{SHOW_OTHER_ENGINES ? "Engine" : "UNIC AI"}</label>
+                {SHOW_OTHER_ENGINES && (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {engineFamilies.map((family) => (
+                      <button
+                        key={family.name}
+                        onClick={() => {
+                          setEngineFamily(family.name);
+                          selectEngine(family.versions[0]);
+                        }}
+                        className={`px-3 py-3 rounded-xl text-[10px] font-bold tracking-widest transition-all uppercase ${engineFamily === family.name ? "bg-orange text-white shadow-lg shadow-orange/20" : "bg-[hsl(var(--surface))] text-[hsl(var(--text-secondary))] border border-white/5 hover:border-orange/30"}`}
+                      >
+                        {family.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {engineFamilies.find((family) => family.name === engineFamily)?.versions.length > 1 && (
                   <div className="mt-3 rounded-2xl border border-white/5 bg-[hsl(var(--surface))] p-3">
-                    <p className="mb-2 text-[9px] font-bold uppercase tracking-widest text-white/30">Versão</p>
+                    {SHOW_OTHER_ENGINES && <p className="mb-2 text-[9px] font-bold uppercase tracking-widest text-white/30">Versão</p>}
                     <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                       {engineFamilies
                         .find((family) => family.name === engineFamily)

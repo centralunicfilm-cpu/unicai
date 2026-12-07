@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
+import UnicFailures from "@/components/UnicFailures";
 import { cloudAdminRotate, cloudConnected } from "@/lib/cloudSync";
 
 interface LocalRow {
@@ -156,6 +157,8 @@ export default function AdminPanel() {
                     </div>
                 </div>
             </div>
+
+            <UnicFailures />
 
             {/* SEARCH BAR */}
             <div className="relative group max-w-md">

@@ -4,6 +4,14 @@ main = "worker.js"
 compatibility_date = "2026-01-01"
 workers_dev = true
 
+# Guarda os console.error no painel do Cloudflare. Sem os registros de cada pedido.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
 [vars]
 MAX_SIMULTANEAS = "2"   # baixo de propósito: a conta ModelsLab é dividida com outros apps
 IMAGENS_DIA = "400"     # equipe toda

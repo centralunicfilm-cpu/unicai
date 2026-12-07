@@ -6,6 +6,10 @@ const BASE = ((import.meta.env.VITE_UNIC_AI_URL as string | undefined) || "https
 const CODE_KEY = "unicfilm.unicai.code";
 const CHANGED = "unicfilm:unicai";
 
+// As engines antigas (Runware etc.) continuam no código e no relay, só não aparecem.
+// Mude para true para mostrar de novo em Gerar Imagem e Gerar Vídeo.
+export const SHOW_OTHER_ENGINES: boolean = false;
+
 export const UNIC_IMAGE_MODELS: Record<string, string> = {
   "FLUX 3 Klein": "flux-3-klein",
   "FLUX 2 Dev": "flux-2-dev",
@@ -219,4 +223,17 @@ export async function transcribe(file: File, language: string): Promise<string> 
   const resp = await fetch(url);
   if (!resp.ok) throw new Error("A transcrição ficou pronta, mas não abriu. Tente de novo.");
   return transcriptText(await resp.text());
+}
+
+export interface UnicFailure {
+  codigo: string;
+  etapa: string;
+  quando: number;
+  modelo: string | null;
+  motivo: string;
+  segundos: number;
+}
+
+export async function listUnicFailures(): Promise<UnicFailure[]> {
+  return (await call("/falhas", unicCode())).falhas;
 }

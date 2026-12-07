@@ -34,9 +34,11 @@ const numero = (v, padrao) => (Number.isFinite(Number(v)) && v !== "" && v != nu
 const limitar = (v, min, max) => Math.max(min, Math.min(max, Math.round(numero(v, min))));
 
 class Falha extends Error {
-  constructor(mensagem, status = 400) {
+  // motivo: detalhe técnico, só para o registro de falhas.
+  constructor(mensagem, status = 400, motivo = null) {
     super(mensagem);
     this.status = status;
+    this.motivo = motivo;
   }
 }
 
@@ -121,7 +123,7 @@ async function postML(env, url, corpo = {}) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...corpo, key: env.MODELSLAB_API_KEY }),
   }).catch(() => null);
-  if (!r) return { status: "error", temporario: true };
+  if (!r) return { status: "error", temporario: true, message: "a ModelsLab não respondeu" };
   const j = await r.json().catch(() => ({ status: "error", temporario: r.status >= 500, message: `HTTP ${r.status}` }));
   if (r.status === 429 || j.code === "rate_limited" || /rate.?limit|too many|concurren/i.test(String(j.message || ""))) {
     return { ...j, status: "error", temporario: true };
@@ -171,8 +173,8 @@ async function atualizar(env, controle, job) {
   if (job.estado !== "gerando" || !job.consulta) return job;
   const r = interpretar(await postML(env, job.consulta));
   if (r.estado === "gerando" || (r.estado === "falhou" && r.temporario)) return job;
-  if (r.estado === "falhou") console.error("ModelsLab:", r.motivo);
-  return controle.concluir(job.id, r.estado, r.url || null, r.motivo ? mensagemPublica(r.motivo) : null);
+  if (r.estado === "falhou") return controle.falhar(job.id, "geração", r.motivo, mensagemPublica(r.motivo));
+  return controle.concluir(job.id, r.url);
 }
 
 // ---------- Estado: tarefas, limites e tentativas de senha ----------
@@ -181,7 +183,10 @@ export class Controle extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, pessoa TEXT, tipo TEXT, estado TEXT, consulta TEXT, url TEXT, erro TEXT, criado INTEGER);
-      CREATE TABLE IF NOT EXISTS tentativas (ip TEXT PRIMARY KEY, n INTEGER, ate INTEGER);`);
+      CREATE TABLE IF NOT EXISTS tentativas (ip TEXT PRIMARY KEY, n INTEGER, ate INTEGER);
+      CREATE TABLE IF NOT EXISTS falhas (job TEXT, etapa TEXT, quando INTEGER, modelo TEXT, motivo TEXT, segundos INTEGER, PRIMARY KEY (job, etapa));`);
+    const colunas = this.sql.exec("SELECT * FROM jobs LIMIT 0").columnNames;
+    if (!colunas.includes("modelo")) this.sql.exec("ALTER TABLE jobs ADD COLUMN modelo TEXT");
   }
   bloqueado(ip) {
     const t = this.sql.exec("SELECT n FROM tentativas WHERE ip = ? AND ate > ?", ip, Date.now()).toArray()[0];
@@ -193,20 +198,19 @@ export class Controle extends DurableObject {
     this.sql.exec("INSERT INTO tentativas VALUES (?, 1, ?) ON CONFLICT(ip) DO UPDATE SET n = n + 1", ip, agora + HORA / 4);
   }
   // Síncrono por dentro: dois pedidos ao mesmo tempo não passam do limite.
-  reservar(pessoa, tipo) {
+  reservar(pessoa, tipo, modelo) {
     const agora = Date.now();
     this.sql.exec("DELETE FROM jobs WHERE criado < ?", agora - 30 * 24 * HORA);
-    this.sql.exec(
-      "UPDATE jobs SET estado = 'falhou', erro = 'A geração demorou demais.' WHERE estado = 'gerando' AND (criado < ? OR (consulta IS NULL AND criado < ?))",
-      agora - HORA / 2, agora - HORA / 12,
-    );
+    this.sql.exec("DELETE FROM falhas WHERE quando < ?", agora - 30 * 24 * HORA);
+    const presas = this.sql.exec("SELECT id, consulta FROM jobs WHERE estado = 'gerando' AND (criado < ? OR (consulta IS NULL AND criado < ?))", agora - HORA / 2, agora - HORA / 12).toArray();
+    for (const j of presas) this.falhar(j.id, "tempo", j.consulta ? "não terminou em 30 minutos" : "o envio foi interrompido", "A geração demorou demais.");
     const inicioDia = Math.floor((agora - 3 * HORA) / (24 * HORA)) * 24 * HORA + 3 * HORA; // meia-noite de Brasília
     const usados = this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE pessoa = ? AND tipo = ? AND estado <> 'falhou' AND criado >= ?", pessoa, tipo, inicioDia).one().n;
     const limite = { video: numero(this.env.VIDEOS_DIA, 80), imagem: numero(this.env.IMAGENS_DIA, 400) }[tipo] ?? numero(this.env.AUDIOS_DIA, 200);
     if (usados >= limite) return { limite };
     if (this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE estado = 'gerando'").one().n >= numero(this.env.MAX_SIMULTANEAS, 2)) return { cheio: true };
     const id = crypto.randomUUID();
-    this.sql.exec("INSERT INTO jobs VALUES (?, ?, ?, 'gerando', NULL, NULL, NULL, ?)", id, pessoa, tipo, agora);
+    this.sql.exec("INSERT INTO jobs (id, pessoa, tipo, estado, criado, modelo) VALUES (?, ?, ?, 'gerando', ?, ?)", id, pessoa, tipo, agora, modelo);
     return { id };
   }
   emAndamento() {
@@ -219,9 +223,30 @@ export class Controle extends DurableObject {
     this.sql.exec("UPDATE jobs SET consulta = ? WHERE id = ?", consulta, id);
     return this.ler(id);
   }
-  concluir(id, estado, url, erro) {
-    this.sql.exec("UPDATE jobs SET estado = ?, url = ?, erro = ? WHERE id = ?", estado, url, erro, id);
+  concluir(id, url) {
+    this.sql.exec("UPDATE jobs SET estado = 'pronto', url = ? WHERE id = ? AND estado = 'gerando'", url, id);
     return this.ler(id);
+  }
+  // O código no fim da mensagem liga o que a pessoa viu ao registro.
+  falhar(id, etapa, motivo, mensagem) {
+    if (this.ler(id)?.estado === "gerando") {
+      this.sql.exec("UPDATE jobs SET estado = 'falhou', erro = ? WHERE id = ?", `${mensagem} (código ${id.slice(0, 8)})`, id);
+      this.registrar(id, etapa, motivo);
+    }
+    return this.ler(id);
+  }
+  // Não guarda prompt, senha nem chave. Repetições da mesma etapa contam uma vez.
+  registrar(id, etapa, motivo) {
+    const job = this.ler(id);
+    const chave = this.env.MODELSLAB_API_KEY;
+    let texto = String(motivo || "sem detalhes");
+    if (chave) texto = texto.replaceAll(chave, "***");
+    const f = { codigo: id.slice(0, 8), etapa, modelo: job?.modelo || null, motivo: texto.slice(0, 500), segundos: Math.round((Date.now() - (job?.criado || Date.now())) / 1000) };
+    const novo = this.sql.exec("INSERT OR IGNORE INTO falhas (job, etapa, quando, modelo, motivo, segundos) VALUES (?, ?, ?, ?, ?, ?) RETURNING job", id, etapa, Date.now(), f.modelo, f.motivo, f.segundos).toArray();
+    if (novo.length) console.error(JSON.stringify({ evento: "falha", ...f }));
+  }
+  falhas() {
+    return this.sql.exec("SELECT substr(job, 1, 8) AS codigo, etapa, quando, modelo, motivo, segundos FROM falhas ORDER BY quando DESC LIMIT 100").toArray();
   }
 }
 
@@ -324,11 +349,11 @@ async function gerar(request, env, controle, pessoa, origem) {
   modelo.montar(b.modelo, dados, entradas); // valida antes de ocupar vaga
   const { tipo } = modelo;
 
-  let vaga = await controle.reservar(pessoa, tipo);
+  let vaga = await controle.reservar(pessoa, tipo, b.modelo);
   if (vaga.cheio) {
     // Libera vagas de quem fechou a página antes de a geração terminar.
     await Promise.all((await controle.emAndamento()).map((j) => atualizar(env, controle, j)));
-    vaga = await controle.reservar(pessoa, tipo);
+    vaga = await controle.reservar(pessoa, tipo, b.modelo);
   }
   if (vaga.limite !== undefined) throw new Falha(`A equipe chegou ao limite de ${vaga.limite} ${{ video: "vídeos", imagem: "imagens", audio: "áudios", texto: "transcrições" }[tipo]} por dia.`, 429);
   if (vaga.cheio) throw new Falha("A equipe já está gerando no máximo agora. Tente em alguns segundos.", 429);
@@ -338,17 +363,17 @@ async function gerar(request, env, controle, pessoa, origem) {
     const { rota, corpo } = modelo.montar(b.modelo, dados, refs);
     const resposta = await postML(env, baseML(env) + rota, corpo);
     const r = interpretar(resposta);
-    if (r.estado === "pronto") return paraSite(await controle.concluir(vaga.id, "pronto", r.url, null), origem);
+    if (r.estado === "pronto") return paraSite(await controle.concluir(vaga.id, r.url), origem);
     if (r.estado === "falhou") {
-      console.error("ModelsLab:", r.motivo);
-      throw r.temporario ? new Falha("A ModelsLab está ocupada. Tente em alguns segundos.", 503) : new Falha(mensagemPublica(r.motivo), 502);
+      throw r.temporario ? new Falha("A ModelsLab está ocupada. Tente em alguns segundos.", 503, r.motivo) : new Falha(mensagemPublica(r.motivo), 502, r.motivo);
     }
     const consulta = urlConsulta(env, resposta, rota);
-    if (!consulta) throw new Falha("A ModelsLab não devolveu o acompanhamento. Tente de novo.", 502);
+    if (!consulta) throw new Falha("A ModelsLab não devolveu o acompanhamento. Tente de novo.", 502, `resposta sem id nem fetch_result (status: ${resposta.status})`);
     return paraSite(await controle.acompanhar(vaga.id, consulta), origem);
   } catch (e) {
-    await controle.concluir(vaga.id, "falhou", null, e instanceof Falha ? e.message : "Falha na geração.");
-    throw e;
+    const conhecida = e instanceof Falha;
+    const job = await controle.falhar(vaga.id, "envio", conhecida ? e.motivo || e.message : `erro interno: ${e?.message}`, conhecida ? e.message : "Falha na geração. Tente de novo.");
+    throw new Falha(job?.erro || "Falha na geração.", conhecida ? e.status : 500);
   }
 }
 
@@ -363,6 +388,7 @@ async function midia(request, controle, caminho) {
   if (!url) return new Response("404", { status: 404, headers: CORS });
   const range = request.headers.get("Range");
   const r = await fetch(url, { method: request.method, headers: range ? { Range: range } : {} });
+  if (!r.ok && r.status !== 416) await controle.registrar(id, "arquivo", `o resultado não abriu (HTTP ${r.status})`);
   const headers = new Headers(CORS);
   for (const h of ["Content-Length", "Content-Range", "Accept-Ranges"]) if (r.headers.get(h)) headers.set(h, r.headers.get(h));
   const mime = r.headers.get("Content-Type") || "";
@@ -391,6 +417,10 @@ export default {
         const pessoa = await autenticar(request, env, controle);
         return json(await gerar(request, env, controle, pessoa, origin));
       }
+      if (pathname === "/falhas" && request.method === "GET") {
+        await autenticar(request, env, controle);
+        return json({ falhas: await controle.falhas() });
+      }
       if (pathname.startsWith("/tarefa/") && request.method === "GET") {
         const pessoa = await autenticar(request, env, controle);
         const job = await controle.ler(pathname.slice(8));
@@ -400,7 +430,7 @@ export default {
       return json({ error: "Não encontrado." }, 404);
     } catch (e) {
       if (e instanceof Falha) return json({ error: e.message }, e.status);
-      console.error(e);
+      console.error(JSON.stringify({ evento: "erro interno", rota: pathname.split("/")[1], motivo: String(e?.message || e), pilha: e?.stack }));
       return json({ error: "Erro interno. Tente de novo." }, 500);
     }
   },
