@@ -32,6 +32,15 @@ interface Tool {
 
 const tools: Tool[] = [
   {
+    model: "sketch-renderer",
+    name: "Esboço para foto",
+    description: "Envie o esboço da fachada ou do interior e receba uma foto realista.",
+    photo: "Esboço",
+    placeholder: "Ex.: casa moderna, paredes brancas, madeira e vidro",
+    action: "Transformar em foto",
+    example: { before: sketch, after: sketchAfter, prompt: "Modern house, white walls, large windows, wood accents" },
+  },
+  {
     model: "interior",
     name: "Redecorar",
     description: "Envie a foto do ambiente e diga o estilo: a IA redecora mantendo paredes, janelas e ângulo.",
@@ -77,15 +86,6 @@ const tools: Tool[] = [
     placeholder: "Ex.: piso de madeira, cozinha americana, quarto de casal",
     action: "Renderizar planta",
     example: { before: plan, after: floorAfter, prompt: "Living room with sofa and coffee table instead of the second bedroom" },
-  },
-  {
-    model: "sketch-renderer",
-    name: "Esboço para foto",
-    description: "Envie o esboço da fachada ou do interior e receba uma foto realista.",
-    photo: "Esboço",
-    placeholder: "Ex.: casa moderna, paredes brancas, madeira e vidro",
-    action: "Transformar em foto",
-    example: { before: sketch, after: sketchAfter, prompt: "Modern house, white walls, large windows, wood accents" },
   },
 ];
 
@@ -170,7 +170,7 @@ export default function Architecture() {
   };
 
   return (
-    <ToolPageLayout icon={Armchair} title="ARQUITETURA E DECORAÇÃO" subtitle="Redecore ambientes, troque cenários e transforme plantas e esboços" badge="IA">
+    <ToolPageLayout icon={Armchair} title="SKETCH PARA RENDER" subtitle="Transforme esboços e plantas em render, redecore ambientes e troque cenários" badge="IA">
       <div className="max-w-6xl mx-auto space-y-8">
         <div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">

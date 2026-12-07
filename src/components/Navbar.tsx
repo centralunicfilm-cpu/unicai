@@ -45,7 +45,7 @@ const studioItems = [
     { title: "Gerar Vídeo", href: "/video-gen", icon: Video, description: "Crie vídeos cinematográficos com IA" },
     { title: "Gerar Imagem", href: "/image-gen", icon: ImageIcon, description: "Gere imagens realistas e arte digital" },
     { title: "Gerar Thumbnail", href: "/thumbnail-gen", icon: Paintbrush, description: "Crie capas de alta performance" },
-    { title: "Arquitetura", href: "/arquitetura", icon: Armchair, description: "Redecore ambientes e renderize plantas" },
+    { title: "Sketch para Render", href: "/arquitetura", icon: Armchair, description: "Esboços, plantas e ambientes" },
     { title: "Remover Fundo", href: "/bg-remover", icon: Scissors, description: "Recorte imagens com fundo transparente" },
     { title: "Limpeza de Áudio", href: "/audio-cleaner", icon: Music, description: "Separe a voz da música" },
     { title: "Narração IA", href: "/narration", icon: Mic, description: "Clone uma voz ou use a ElevenLabs" },
