@@ -16,11 +16,14 @@ import { cloudAIReady, generateImageViaCloud } from "@/lib/cloudAI";
 import MediaMetaEditor from "@/components/MediaMetaEditor";
 import { displayTitle, getMeta, matchesMeta, subscribeMeta } from "@/lib/mediaMeta";
 import TeamCodeGate from "@/components/TeamCodeGate";
+import UnicCodeGate from "@/components/UnicCodeGate";
+import { generateUnicImage, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
 import { fetchAndCache, loadBlobUrl } from "@/lib/mediaCache";
 import { IMAGE_PREFILL_KEY } from "@/pages/Prompts";
 
 const styles = ["Cinematográfico", "Retrato", "Fantasia", "Minimalista", "Dramático", "Abstrato", "Realista", "Anime"];
 const ratios = ["1:1", "16:9", "9:16", "4:3", "3:4"];
+const unicEngines = Object.keys(UNIC_IMAGE_MODELS);
 const engines = [
   "GPT Image 2",
   "GPT Image 2.5",
@@ -32,7 +35,7 @@ const engines = [
   "Midjourney V8.2",
 ];
 
-const integratedEngines = new Set(["GPT Image 2", "GPT Image 2.5", "FLUX.1 Dev", "Nano Banana", "Nano Banana 2", "Nano Banana PRO", "Muse 2.5"]);
+const integratedEngines = new Set([...unicEngines, "GPT Image 2", "GPT Image 2.5", "FLUX.1 Dev", "Nano Banana", "Nano Banana 2", "Nano Banana PRO", "Muse 2.5"]);
 
 interface ReferenceImage {
   url: string;
@@ -52,7 +55,7 @@ export default function ImageGen() {
   const [fullscreenUrl, setFullscreenUrl] = useState<string | null>(null);
   const [fsGalIndex, setFsGalIndex] = useState<number | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [engine, setEngine] = useState("Nano Banana");
+  const [engine, setEngine] = useState(unicEngines[0]);
   const [style, setStyle] = useState("Cinematográfico");
   const [ratio, setRatio] = useState("16:9");
   const [loading, setLoading] = useState(false);
@@ -185,7 +188,9 @@ export default function ImageGen() {
         engine,
         referenceImages: validReferenceImages,
       };
-      const { imageUrl } = getRunwareKey()
+      const { imageUrl } = engine in UNIC_IMAGE_MODELS
+        ? await generateUnicImage(payload)
+        : getRunwareKey()
         ? await generateImageDirect(payload)
         : await generateImageViaCloud(payload);
 
@@ -318,7 +323,7 @@ export default function ImageGen() {
               );
             })}
           </div>
-          <p className="mt-2 text-[10px] text-white/30">Adicione até cinco imagens para orientar estilo, composição e personagens.</p>
+          <p className="mt-2 text-[10px] text-white/30">Adicione até cinco imagens para orientar estilo, composição e personagens (até quatro na UNIC AI).</p>
         </div>
 
         <div className="space-y-8">
@@ -338,7 +343,18 @@ export default function ImageGen() {
 
             <div className="space-y-6">
               <div>
-                <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Engine</label>
+                <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">UNIC AI</label>
+                <div className="mb-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                  {unicEngines.map((e) => (
+                    <button
+                      key={e}
+                      onClick={() => selectEngine(e)}
+                      className={`min-h-14 px-3 py-2.5 rounded-xl text-[10px] font-bold tracking-wider transition-all uppercase ${engine === e ? "bg-orange text-white shadow-lg shadow-orange/20" : "bg-[hsl(var(--surface))] text-[hsl(var(--text-secondary))] border border-white/5 hover:border-orange/30"}`}>
+                      {e}
+                    </button>
+                  ))}
+                </div>
+                <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Outras engines</label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                   {engines.map((e) => (
                     <button
@@ -382,7 +398,7 @@ export default function ImageGen() {
               </div>
             </div>
 
-            {!getRunwareKey() && !cloudAIReady() && <TeamCodeGate />}
+            {engine in UNIC_IMAGE_MODELS ? <UnicCodeGate /> : !getRunwareKey() && !cloudAIReady() && <TeamCodeGate />}
 
             <button onClick={handleGenerate} disabled={loading || !prompt.trim()}
               className="w-full py-5 rounded-2xl font-display text-xl tracking-[0.2em] text-[hsl(var(--primary-foreground))] bg-orange btn-glow flex items-center justify-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed transition-all hover:scale-[1.01] active:scale-[0.99]">

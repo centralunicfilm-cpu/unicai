@@ -10,6 +10,8 @@ import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import { generateVideoDirect, getRunwareKey, loadLocalHistory, saveLocalHistoryItem } from "@/lib/runware";
 import { cloudAIReady, generateVideoViaCloud } from "@/lib/cloudAI";
 import TeamCodeGate from "@/components/TeamCodeGate";
+import UnicCodeGate from "@/components/UnicCodeGate";
+import { generateUnicVideo, UNIC_VIDEO_MODELS } from "@/lib/unicAI";
 import { publishToGallery } from "@/lib/localGallery";
 import { sendChatMessage } from "@/lib/localChat";
 import { forwardChatToHost, forwardGalleryToHost } from "@/lib/lanSync";
@@ -22,6 +24,7 @@ const videoStyles = [
 ];
 
 const engineFamilies = [
+  { name: "UNIC AI", versions: Object.keys(UNIC_VIDEO_MODELS) },
   { name: "MiniMax H3", versions: ["MiniMax H3", "MiniMax H3 Fast", "MiniMax H3 Max", "MiniMax H3 Max Turbo"] },
   { name: "Seedance", versions: ["Seedance 1.5", "Seedance 2.0", "Seedance 2.5"] },
   { name: "Kling", versions: ["Kling 1.0", "Kling 1.5", "Kling 2.0", "Kling 2.5", "Kling 3.0", "Kling 3.5"] },
@@ -43,8 +46,8 @@ export default function VideoGen() {
   const [fullscreenUrl, setFullscreenUrl] = useState<string | null>(null);
   const [fsGalIndex, setFsGalIndex] = useState<number | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [engine, setEngine] = useState("MiniMax H3 Fast");
-  const [engineFamily, setEngineFamily] = useState("MiniMax H3");
+  const [engine, setEngine] = useState("LTX 2.3");
+  const [engineFamily, setEngineFamily] = useState("UNIC AI");
   const [style, setStyle] = useState("Cinematográfico");
   const [duration, setDuration] = useState(5);
   const [ratio, setRatio] = useState("16:9");
@@ -101,7 +104,11 @@ export default function VideoGen() {
       setEngineNotice({ open: true, previous: engine, next: nextEngine });
     }
     setEngine(nextEngine);
+    const limits = UNIC_VIDEO_MODELS[nextEngine];
+    if (limits) setDuration((d) => Math.min(Math.max(d, limits.min), limits.max));
   };
+
+  const unicModel = UNIC_VIDEO_MODELS[engine];
 
   const handleGenerate = async () => {
     if (!prompt.trim()) return;
@@ -114,10 +121,11 @@ export default function VideoGen() {
       const payload = {
         prompt, engine, duration, referenceImage,
       };
-      const { videoUrl } = getRunwareKey()
+      const { videoUrl } = unicModel
+        ? await generateUnicVideo({ ...payload, style, ratio })
+        : getRunwareKey()
         ? await generateVideoDirect(payload)
         : await generateVideoViaCloud(payload);
-      void ratio;
       setResult(videoUrl);
       setLastPrompt(prompt);
       toast.success("Vídeo gerado com sucesso!");
@@ -275,6 +283,7 @@ export default function VideoGen() {
                     </div>
                   </div>
                 )}
+                {unicModel && <p className="mt-2 text-[10px] text-white/40">{unicModel.hint}</p>}
               </div>
               <div>
                 <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Proporção</label>
@@ -312,8 +321,8 @@ export default function VideoGen() {
                 <input
                   id="video-duration"
                   type="range"
-                  min={3}
-                  max={30}
+                  min={unicModel?.min ?? 3}
+                  max={unicModel?.max ?? 30}
                   step={1}
                   value={duration}
                   onChange={(event) => setDuration(Number(event.target.value))}
@@ -321,13 +330,13 @@ export default function VideoGen() {
                   aria-valuetext={`${duration} segundos`}
                 />
                 <div className="mt-2 flex justify-between text-[10px] font-bold tracking-widest text-white/30">
-                  <span>3s</span>
-                  <span>30s</span>
+                  <span>{unicModel?.min ?? 3}s</span>
+                  <span>{unicModel?.max ?? 30}s</span>
                 </div>
               </div>
             </div>
 
-            {!getRunwareKey() && !cloudAIReady() && <TeamCodeGate />}
+            {unicModel ? <UnicCodeGate /> : !getRunwareKey() && !cloudAIReady() && <TeamCodeGate />}
 
             <button onClick={handleGenerate} disabled={loading || !prompt.trim()}
               className="w-full py-5 rounded-2xl font-display text-xl tracking-[0.2em] text-[hsl(var(--primary-foreground))] bg-orange btn-glow flex items-center justify-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed transition-all hover:scale-[1.01] active:scale-[0.99]">

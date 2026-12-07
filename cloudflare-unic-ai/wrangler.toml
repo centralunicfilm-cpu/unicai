@@ -1,0 +1,23 @@
+# UNIC AI: ponte entre o site e a ModelsLab. Independente do unicfilm-relay (chat/galeria).
+name = "unic-ai"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[vars]
+MAX_SIMULTANEAS = "2"   # baixo de propósito: a conta ModelsLab é dividida com outros apps
+IMAGENS_DIA = "400"     # equipe toda
+VIDEOS_DIA = "80"       # equipe toda
+
+[[kv_namespaces]]
+binding = "REFS"
+id = "34217d17c52e484ba9dbec7a9c4b57ef"
+
+[durable_objects]
+bindings = [{ name = "CONTROLE", class_name = "Controle" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Controle"]
+
+# Segredos (nunca neste arquivo): MODELSLAB_API_KEY e TEAM_PASSWORD
