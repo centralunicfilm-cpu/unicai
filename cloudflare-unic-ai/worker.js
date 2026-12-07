@@ -28,6 +28,7 @@ const MODELOS = {
   "interior_object_removal": { tipo: "imagem", semPrompt: true, montar: removerObjeto },
   "h3-minimax-t2v-fast": { tipo: "video", montar: h3Texto },
   "h3-minimax-ref-to-video-fast": { tipo: "video", montar: h3Referencias },
+  "h3-minimax-start-end-frame": { tipo: "video", montar: h3InicioFim },
   "ltx-2.3": { tipo: "video", montar: ltx },
   "drama-3": { tipo: "audio", montar: narracao },
   "sfx": { tipo: "audio", montar: efeitoSonoro },
@@ -200,6 +201,15 @@ function h3Referencias(modelo, d, refs) {
       init_video: [],
       init_audio: [],
     },
+  };
+}
+
+// O único H3 que recebe o quadro final de verdade: exatamente duas imagens, a primeira e a última.
+function h3InicioFim(modelo, d, refs) {
+  if (refs.length !== 2) throw new Falha("Adicione o Frame Inicial e o Frame Final.");
+  return {
+    rota: "video/img2video",
+    corpo: { model_id: modelo, prompt: promptH3(d.prompt), duration: limitar(d.duracao, 5, 15), resolution: "768P", init_image: refs },
   };
 }
 

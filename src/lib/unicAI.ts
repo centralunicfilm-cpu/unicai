@@ -22,10 +22,16 @@ export type GptEffortLevel = "medio" | "alto";
 
 export const UNIC_IMAGE_HINT = "GPT Image 2.6 vai até 1500 px, com ou sem referência, e é cobrado por imagem. FLUX 3 Klein vai até 2048 px. Os outros, e as edições com referência no FLUX, vão até 1024 px.";
 
-export const UNIC_VIDEO_MODELS: Record<string, { id: string; min: number; max: number; images?: boolean; hint: string }> = {
-  "H3 Fast Texto": { id: "h3-minimax-t2v-fast", min: 5, max: 15, hint: "MiniMax H3 Fast: texto para vídeo em 768p, com som. Sempre em 16:9." },
-  "H3 Fast Referências": { id: "h3-minimax-ref-to-video-fast", min: 5, max: 15, images: true, hint: "MiniMax H3 Fast: use Referência, Frame Inicial ou os dois. A proporção segue a primeira imagem. O Frame Final não é usado." },
-  "LTX 2.3": { id: "ltx-2.3", min: 5, max: 12, hint: "Texto para vídeo, com som, em 16:9, 9:16 ou 1:1." },
+export type VideoImage = "reference" | "start" | "end";
+export const H3_REFERENCES = "H3 Fast Referências";
+export const H3_START_END = "H3 Início e Fim";
+
+/** images: os campos de imagem que o modelo usa, na ordem em que são enviados. */
+export const UNIC_VIDEO_MODELS: Record<string, { id: string; min: number; max: number; images: VideoImage[]; hint: string }> = {
+  "H3 Fast Texto": { id: "h3-minimax-t2v-fast", min: 5, max: 15, images: [], hint: "MiniMax H3 Fast: texto para vídeo em 768p, com som. Sempre em 16:9." },
+  [H3_REFERENCES]: { id: "h3-minimax-ref-to-video-fast", min: 5, max: 15, images: ["start", "reference"], hint: "MiniMax H3 Fast: use Referência, Frame Inicial ou os dois. A proporção segue a primeira imagem." },
+  [H3_START_END]: { id: "h3-minimax-start-end-frame", min: 5, max: 15, images: ["start", "end"], hint: "MiniMax H3: o vídeo começa no Frame Inicial e termina no Frame Final. Use duas imagens na mesma proporção. É mais lento que os modelos Fast." },
+  "LTX 2.3": { id: "ltx-2.3", min: 5, max: 12, images: [], hint: "Texto para vídeo, com som, em 16:9, 9:16 ou 1:1." },
 };
 
 export function unicCode(): string {
@@ -157,14 +163,16 @@ export function videoRequest(args: {
   duration: number;
   referenceImage: string | null;
   startFrame: string | null;
+  endFrame: string | null;
 }): UnicRequest {
   const model = UNIC_VIDEO_MODELS[args.engine];
+  const images = { reference: args.referenceImage, start: args.startFrame, end: args.endFrame };
   return {
     modelo: model.id,
     prompt: `${args.prompt}. Estilo visual: ${args.style}.`,
     proporcao: args.ratio,
     duracao: args.duration,
-    referencias: model.images ? [args.startFrame, args.referenceImage].filter(Boolean) : [],
+    referencias: model.images.map((kind) => images[kind]).filter(Boolean),
     primeiroQuadro: !!args.startFrame,
   };
 }

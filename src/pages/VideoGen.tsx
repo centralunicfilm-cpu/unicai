@@ -17,7 +17,7 @@ import GenerationProgress from "@/components/GenerationProgress";
 import { useToolGenerations } from "@/hooks/useToolGenerations";
 import { startGeneration } from "@/lib/generations";
 import { sharedWithTeam } from "@/lib/gallerySync";
-import { videoRequest, SHOW_OTHER_ENGINES, UNIC_VIDEO_MODELS } from "@/lib/unicAI";
+import { videoRequest, H3_REFERENCES, H3_START_END, SHOW_OTHER_ENGINES, UNIC_VIDEO_MODELS, type VideoImage } from "@/lib/unicAI";
 import { publishToGallery } from "@/lib/localGallery";
 import { sendChatMessage } from "@/lib/localChat";
 import { forwardChatToHost, forwardGalleryToHost } from "@/lib/lanSync";
@@ -123,9 +123,29 @@ export default function VideoGen() {
   };
 
   const unicModel = UNIC_VIDEO_MODELS[engine];
+  const imageUnused = (kind: VideoImage) => !!unicModel && !unicModel.images.includes(kind);
+
+  // Imagem num campo que o modelo não usa: troca para o modelo que usa, em vez de ignorar a imagem.
+  const changeImage = (kind: VideoImage, url: string | null) => {
+    ({ reference: setReferenceImage, start: setStartFrame, end: setEndFrame })[kind](url);
+    if (!url || !imageUnused(kind)) return;
+    const next = kind === "end" ? H3_START_END : H3_REFERENCES;
+    const limits = UNIC_VIDEO_MODELS[next];
+    setEngine(next);
+    setDuration((d) => Math.min(Math.max(d, limits.min), limits.max));
+    toast.info(`Modelo trocado para ${next}, que usa esta imagem.`);
+  };
 
   const handleGenerate = async () => {
     if (!prompt.trim()) return;
+    if (engine === H3_START_END && !(startFrame && endFrame)) {
+      toast.error("Adicione o Frame Inicial e o Frame Final.");
+      return;
+    }
+    if (engine === H3_REFERENCES && !startFrame && !referenceImage) {
+      toast.error("Adicione uma imagem de Referência ou um Frame Inicial.");
+      return;
+    }
     setLoading(true);
     setError(null);
     setResult(null);
@@ -137,7 +157,7 @@ export default function VideoGen() {
       };
       if (unicModel) {
         if (!user) return;
-        startGeneration({ userId: user.id, type: "video", prompt, engine, request: videoRequest({ ...payload, startFrame, style, ratio }) });
+        startGeneration({ userId: user.id, type: "video", prompt, engine, request: videoRequest({ ...payload, startFrame, endFrame, style, ratio }) });
         return;
       }
       const { videoUrl } = getRunwareKey()
@@ -238,21 +258,24 @@ export default function VideoGen() {
           <ImageDropZone
             label="Referência"
             value={referenceImage}
-            onChange={(url) => setReferenceImage(url)}
+            onChange={(url) => changeImage("reference", url)}
             height="h-36"
+            className={imageUnused("reference") ? "opacity-40" : undefined}
             compact
           />
           <ImageDropZone
             label="Frame Inicial"
             value={startFrame}
-            onChange={(url) => setStartFrame(url)}
+            onChange={(url) => changeImage("start", url)}
             height="h-36"
+            className={imageUnused("start") ? "opacity-40" : undefined}
           />
           <ImageDropZone
             label="Frame Final"
             value={endFrame}
-            onChange={(url) => setEndFrame(url)}
+            onChange={(url) => changeImage("end", url)}
             height="h-36"
+            className={imageUnused("end") ? "opacity-40" : undefined}
           />
         </div>
 
@@ -309,6 +332,9 @@ export default function VideoGen() {
                   </div>
                 )}
                 {unicModel && <p className="mt-2 text-[10px] text-white/40">{unicModel.hint}</p>}
+                {unicModel && ((referenceImage && imageUnused("reference")) || (startFrame && imageUnused("start")) || (endFrame && imageUnused("end"))) && (
+                  <p className="mt-1 text-[10px] font-bold text-orange">As imagens apagadas acima não entram neste modelo.</p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Proporção</label>
