@@ -1,8 +1,8 @@
-// Galeria pública LOCAL (neste Mac) — substitui a tabela "messages" do Supabase.
+// Galeria pública LOCAL (neste Mac).
 // Metadados no localStorage + arquivos no IndexedDB (as URLs da Runware expiram).
 
 import { deleteBlob, fetchAndCache, loadBlobUrl } from "./mediaCache";
-import { removeLocalHistoryItem } from "./runware";
+import { removeLocalHistoryItem } from "./history";
 
 export interface LocalGalleryItem {
   id: string;

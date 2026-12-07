@@ -7,9 +7,11 @@ import FullscreenViewer from "@/components/FullscreenViewer";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
-import { generateVideoDirect, getRunwareKey, loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem } from "@/lib/runware";
+import { generateVideoDirect, getRunwareKey } from "@/lib/runware";
+import { loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem } from "@/lib/history";
 import { cloudAIReady, generateVideoViaCloud } from "@/lib/cloudAI";
 import TeamCodeGate from "@/components/TeamCodeGate";
+import { confirmAction } from "@/components/ConfirmDialog";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { generateUnicVideo, SHOW_OTHER_ENGINES, UNIC_VIDEO_MODELS } from "@/lib/unicAI";
 import { publishToGallery } from "@/lib/localGallery";
@@ -87,8 +89,8 @@ export default function VideoGen() {
       setGeneratedVideos([]);
       return;
     }
-    // Histórico local neste Mac (sem Supabase)
-    const items = loadLocalHistory(user.id, "video");
+    // Histórico local neste Mac
+    const items = loadLocalHistory(user.id, "video").slice(0, 20);
     setGeneratedVideos(items.map((item) => ({
       id: item.id,
       url: item.url,
@@ -165,8 +167,8 @@ export default function VideoGen() {
     }
   };
 
-  const handleRemove = (item: GeneratedVideo) => {
-    if (!user || !confirm("Apagar este vídeo dos recentes?")) return;
+  const handleRemove = async (item: GeneratedVideo) => {
+    if (!user || !(await confirmAction({ title: "Apagar este vídeo?", description: "Ele sai dos recentes e do histórico." }))) return;
     removeLocalHistoryItem(user.id, "video", item.id);
     setGeneratedVideos((current) => current.filter((entry) => entry.id !== item.id));
     if (result === item.url) setResult(null);

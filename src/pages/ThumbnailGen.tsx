@@ -4,33 +4,18 @@ import ToolPageLayout from "@/components/ToolPageLayout";
 import ImageDropZone from "@/components/ImageDropZone";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
-import { generateUnicImage } from "@/lib/unicAI";
-import ComponentGallery from "@/components/ComponentGallery";
+import { generateUnicImage, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
+import { useAuth } from "@/contexts/AuthContext";
+import { recordHistory } from "@/lib/history";
+import HistoryList from "@/components/HistoryList";
 
 const platforms = ["YouTube", "Instagram", "TikTok", "LinkedIn", "Podcast"];
 const platformRatios: Record<string, string> = { YouTube: "16:9", Instagram: "3:4", TikTok: "9:16", LinkedIn: "16:9", Podcast: "1:1" };
 const thumbStyles = ["Dramático", "Minimalista", "Bold Text", "Cinematográfico", "Colorido", "Dark"];
 
-const mockThumbnails = [
-  {
-    id: "1",
-    user: "Vinicius",
-    url: "https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=800&q=80",
-    prompt: "High impact YouTube thumbnail for cinema gear review",
-    type: "thumbnail" as const,
-    timestamp: "10 min atrás"
-  },
-  {
-    id: "2",
-    user: "Damaceno",
-    url: "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&w=800&q=80",
-    prompt: "Instagram Reels cover with neon high-tech aesthetic",
-    type: "thumbnail" as const,
-    timestamp: "45 min atrás"
-  }
-];
-
 export default function ThumbnailGen() {
+  const { user } = useAuth();
+  const [engine, setEngine] = useState(Object.keys(UNIC_IMAGE_MODELS)[0]);
   const [title, setTitle] = useState("");
   const [platform, setPlatform] = useState("YouTube");
   const [thumbStyle, setThumbStyle] = useState("Dramático");
@@ -49,13 +34,14 @@ export default function ThumbnailGen() {
 
     try {
       const { imageUrl } = await generateUnicImage({
-        engine: "FLUX 3 Klein",
+        engine,
         prompt: `Professional ${platform} thumbnail for a video titled "${title.trim()}". ${thumbStyle} style, bold readable typography with the title text, high contrast, eye-catching composition`,
         style: thumbStyle,
         ratio,
         referenceImages: reference ? [reference] : [],
       });
       setResult(imageUrl);
+      recordHistory(user?.id, { type: "thumbnail", url: imageUrl, prompt: title.trim(), engine });
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -133,6 +119,23 @@ export default function ThumbnailGen() {
               </div>
             </div>
 
+            <div>
+              <span className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Modelo</span>
+              <div className="grid grid-cols-3 gap-2">
+                {Object.keys(UNIC_IMAGE_MODELS).map((name) => (
+                  <button
+                    key={name}
+                    onClick={() => setEngine(name)}
+                    aria-pressed={engine === name}
+                    className={`px-3 py-2.5 rounded-xl text-xs font-bold transition-all ${engine === name ? "bg-orange text-white" : "bg-[hsl(var(--surface))] text-[hsl(var(--text-secondary))] border border-white/5 hover:border-orange/30"}`}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-[hsl(var(--text-dim))]">{UNIC_IMAGE_HINT}</p>
+            </div>
+
             <UnicCodeGate />
 
             <button
@@ -173,25 +176,13 @@ export default function ThumbnailGen() {
                 </div>
               )}
             </div>
-
-            <div className="mt-4 p-4 rounded-xl bg-white/5 border border-white/10">
-              <div className="flex items-center justify-between text-[10px] text-white/40 font-bold uppercase tracking-widest mb-1">
-                <span>Qualidade</span>
-                <span>100%</span>
-              </div>
-              <div className="h-1 bg-white/5 rounded-full overflow-hidden">
-                <div className="h-full bg-orange w-full" />
-              </div>
-            </div>
           </div>
         </div>
 
-        <ComponentGallery
-          title="Sua Galeria de Thumbnails"
-          items={mockThumbnails}
-          type="thumbnail"
-        />
-
+        <section>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[hsl(var(--text-secondary))]">Suas thumbnails</h2>
+          <HistoryList types={["thumbnail"]} />
+        </section>
       </div>
     </ToolPageLayout>
   );

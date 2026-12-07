@@ -4,11 +4,14 @@ import { toast } from "sonner";
 import ToolPageLayout from "@/components/ToolPageLayout";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { transcribe } from "@/lib/unicAI";
+import { useAuth } from "@/contexts/AuthContext";
+import { recordHistory } from "@/lib/history";
 
 const languageCodes: Record<string, string> = { "Português (BR)": "pt", "Inglês": "en", "Espanhol": "es", "Francês": "fr" };
 const languages = Object.keys(languageCodes);
 
 export default function Transcription() {
+  const { user } = useAuth();
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [language, setLanguage] = useState("Português (BR)");
   const [loading, setLoading] = useState(false);
@@ -26,9 +29,10 @@ export default function Transcription() {
     setLoading(true);
     setResult("");
     try {
-      const text = await transcribe(audioFile, languageCodes[language]);
+      const { text, url } = await transcribe(audioFile, languageCodes[language]);
       if (!text) throw new Error("Nenhuma fala foi encontrada no arquivo.");
       setResult(text);
+      recordHistory(user?.id, { type: "transcription", url, prompt: audioFile.name, engine: "Transcrição" });
       toast.success("Transcrição pronta!");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível transcrever.");

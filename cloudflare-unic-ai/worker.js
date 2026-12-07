@@ -48,16 +48,19 @@ class Falha extends Error {
   }
 }
 
-function dimensoes(proporcao) {
+// Lado maior, testado nos outros apps: só o FLUX 3 Klein passa de 1024, e só a partir de texto.
+const LADO_MAX = { "flux-3-klein": 2048 };
+
+function dimensoes(proporcao, lado = 1024) {
   const [w, h] = proporcao.split(":").map(Number);
   const r = w / h;
   const menor = (x) => Math.max(512, Math.round(x / 16) * 16);
-  return r >= 1 ? { width: 1024, height: menor(1024 / r) } : { width: menor(1024 * r), height: 1024 };
+  return r >= 1 ? { width: lado, height: menor(lado / r) } : { width: menor(lado * r), height: lado };
 }
 
 // ---------- Pedidos por modelo (d = dados validados, refs = URLs das imagens) ----------
 function imagem(modelo, d, refs) {
-  const corpo = { model_id: modelo, prompt: d.prompt, samples: 1, enhance_prompt: false, ...dimensoes(d.proporcao) };
+  const corpo = { model_id: modelo, prompt: d.prompt, samples: 1, enhance_prompt: false, ...dimensoes(d.proporcao, refs.length ? 1024 : LADO_MAX[modelo]) };
   return refs.length
     ? { rota: "images/img2img", corpo: { ...corpo, init_image: refs, strength: 0.8 } }
     : { rota: "images/text2img", corpo };
@@ -265,14 +268,21 @@ export class Controle extends DurableObject {
     this.sql.exec("DELETE FROM falhas WHERE quando < ?", agora - 30 * 24 * HORA);
     const presas = this.sql.exec("SELECT id, consulta FROM jobs WHERE estado = 'gerando' AND (criado < ? OR (consulta IS NULL AND criado < ?))", agora - HORA / 2, agora - HORA / 12).toArray();
     for (const j of presas) this.falhar(j.id, "tempo", j.consulta ? "não terminou em 30 minutos" : "o envio foi interrompido", "A geração demorou demais.");
-    const inicioDia = Math.floor((agora - 3 * HORA) / (24 * HORA)) * 24 * HORA + 3 * HORA; // meia-noite de Brasília
-    const usados = this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE pessoa = ? AND tipo = ? AND estado <> 'falhou' AND criado >= ?", pessoa, tipo, inicioDia).one().n;
-    const limite = { video: numero(this.env.VIDEOS_DIA, 80), imagem: numero(this.env.IMAGENS_DIA, 400) }[tipo] ?? numero(this.env.AUDIOS_DIA, 200);
+    const { usados, limite } = this.usoDoDia(pessoa, tipo);
     if (usados >= limite) return { limite };
     if (this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE estado = 'gerando'").one().n >= numero(this.env.MAX_SIMULTANEAS, 2)) return { cheio: true };
     const id = crypto.randomUUID();
     this.sql.exec("INSERT INTO jobs (id, pessoa, tipo, estado, criado, modelo) VALUES (?, ?, ?, 'gerando', ?, ?)", id, pessoa, tipo, agora, modelo);
     return { id };
+  }
+  usoDoDia(pessoa, tipo) {
+    const inicioDia = Math.floor((Date.now() - 3 * HORA) / (24 * HORA)) * 24 * HORA + 3 * HORA; // meia-noite de Brasília
+    const usados = this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE pessoa = ? AND tipo = ? AND estado <> 'falhou' AND criado >= ?", pessoa, tipo, inicioDia).one().n;
+    const limite = { video: numero(this.env.VIDEOS_DIA, 80), imagem: numero(this.env.IMAGENS_DIA, 400) }[tipo] ?? numero(this.env.AUDIOS_DIA, 200);
+    return { tipo, usados, limite };
+  }
+  uso(pessoa) {
+    return ["imagem", "video", "audio", "texto"].map((tipo) => this.usoDoDia(pessoa, tipo));
   }
   emAndamento() {
     return this.sql.exec("SELECT * FROM jobs WHERE estado = 'gerando'").toArray();
@@ -393,7 +403,9 @@ async function guardar(env, id, n, tipo, url) {
 
 // Só entrega depois de guardar. Se a cópia falhar, /media tenta de novo ao abrir.
 async function entregar(env, controle, id, tipo, url) {
-  if (!url.startsWith("texto:")) {
+  if (url.startsWith("texto:")) {
+    await env.MIDIAS.put(`${id}/0`, url.slice(6), { httpMetadata: { contentType: "text/plain; charset=utf-8" } });
+  } else {
     await Promise.all(url.split("\n").map(async (u, n) => {
       try {
         await guardar(env, id, n, tipo, u);
@@ -506,6 +518,9 @@ export default {
       if (pathname === "/gerar" && request.method === "POST") {
         const pessoa = await autenticar(request, env, controle);
         return json(await gerar(request, env, controle, pessoa, origin));
+      }
+      if (pathname === "/uso" && request.method === "GET") {
+        return json({ uso: await controle.uso(await autenticar(request, env, controle)) });
       }
       if (pathname === "/falhas" && request.method === "GET") {
         await autenticar(request, env, controle);

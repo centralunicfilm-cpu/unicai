@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HashRouter, Routes, Route, useLocation } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import FloatingChat from "@/components/FloatingChat";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import HiTechBackground from "@/components/HiTechBackground";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import Index from "./pages/Index";
@@ -13,14 +14,11 @@ import NotFound from "./pages/NotFound";
 import ImageGen from "./pages/ImageGen";
 import VideoGen from "./pages/VideoGen";
 import ThumbnailGen from "./pages/ThumbnailGen";
-import ScriptWriter from "./pages/ScriptWriter";
-import YoutubeDownloader from "./pages/YoutubeDownloader";
 import Architecture from "./pages/Architecture";
 import BgRemover from "./pages/BgRemover";
 import Transcription from "./pages/Transcription";
 import Narration from "./pages/Narration";
 import AudioCleaner from "./pages/AudioCleaner";
-import SmartEditor from "./pages/SmartEditor";
 import MySpace from "./pages/MySpace";
 import AccountSettings from "./pages/AccountSettings";
 import Auth from "./pages/Auth";
@@ -86,7 +84,6 @@ function AppRoutes() {
           <Route path="/image-gen" element={<ImageGen />} />
           <Route path="/video-gen" element={<VideoGen />} />
           <Route path="/thumbnail-gen" element={<ThumbnailGen />} />
-          <Route path="/youtube-downloader" element={<YoutubeDownloader />} />
           <Route path="/transcription" element={<Transcription />} />
           <Route path="/narration" element={<Narration />} />
           <Route path="/arquitetura" element={<Architecture />} />
@@ -107,6 +104,7 @@ function AppRoutes() {
         </Routes>
       </main>
       <FloatingChat />
+      <ConfirmDialog />
     </div>
   );
 }

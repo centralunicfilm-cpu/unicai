@@ -5,8 +5,11 @@ import ToolPageLayout from "@/components/ToolPageLayout";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import { isolateVocals, type UnicFile } from "@/lib/unicAI";
+import { useAuth } from "@/contexts/AuthContext";
+import { recordHistory } from "@/lib/history";
 
 export default function AudioCleaner() {
+  const { user } = useAuth();
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<UnicFile[]>([]);
@@ -23,7 +26,9 @@ export default function AudioCleaner() {
     setLoading(true);
     setResults([]);
     try {
-      setResults(await isolateVocals(file));
+      const files = await isolateVocals(file);
+      setResults(files);
+      files.forEach((f, i) => recordHistory(user?.id, { type: "audio", url: f.url, prompt: `${f.nome || `Faixa ${i + 1}`} - ${file.name}`, engine: "Separar voz" }));
       toast.success("Áudio separado!");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível processar o áudio.");

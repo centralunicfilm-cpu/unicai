@@ -1,4 +1,4 @@
-// Chat da equipe LOCAL (neste Mac) — substitui a tabela "messages" do Supabase.
+// Chat da equipe LOCAL (neste Mac).
 // Metadados no localStorage + mídia no IndexedDB. Abas/janelas do mesmo Mac
 // sincronizam via evento "storage"; a rede entre Macs entra via lanSync.
 

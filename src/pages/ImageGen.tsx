@@ -11,13 +11,15 @@ import ToolPageLayout from "@/components/ToolPageLayout";
 import ImageDropZone from "@/components/ImageDropZone";
 import EngineSwitchNotice from "@/components/EngineSwitchNotice";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
-import { generateImageDirect, getRunwareKey, fileToDataUrl, loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem } from "@/lib/runware";
+import { generateImageDirect, getRunwareKey, fileToDataUrl } from "@/lib/runware";
+import { loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem } from "@/lib/history";
 import { cloudAIReady, generateImageViaCloud } from "@/lib/cloudAI";
 import MediaMetaEditor from "@/components/MediaMetaEditor";
 import { displayTitle, getMeta, matchesMeta, subscribeMeta } from "@/lib/mediaMeta";
+import { confirmAction } from "@/components/ConfirmDialog";
 import TeamCodeGate from "@/components/TeamCodeGate";
 import UnicCodeGate from "@/components/UnicCodeGate";
-import { generateUnicImage, SHOW_OTHER_ENGINES, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
+import { generateUnicImage, SHOW_OTHER_ENGINES, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
 import { fetchAndCache, loadBlobUrl } from "@/lib/mediaCache";
 import { IMAGE_PREFILL_KEY } from "@/pages/Prompts";
 
@@ -113,11 +115,11 @@ export default function ImageGen() {
       setGeneratedImages([]);
       return;
     }
-    // Histórico local neste Mac (sem Supabase).
+    // Histórico local neste Mac.
     // Prefere o arquivo cacheado no IndexedDB (a URL da Runware expira).
     let cancelled = false;
     (async () => {
-      const items = loadLocalHistory(user.id, "image");
+      const items = loadLocalHistory(user.id, "image").slice(0, 20);
       const resolved = await Promise.all(
         items.map(async (item) => {
           const cached = await loadBlobUrl(`img-${item.id}`);
@@ -246,8 +248,8 @@ export default function ImageGen() {
     }
   };
 
-  const handleRemove = (item: GeneratedImage) => {
-    if (!user || !confirm("Apagar esta imagem dos recentes?")) return;
+  const handleRemove = async (item: GeneratedImage) => {
+    if (!user || !(await confirmAction({ title: "Apagar esta imagem?", description: "Ela sai dos recentes e do histórico." }))) return;
     removeLocalHistoryItem(user.id, "image", item.id);
     setGeneratedImages((current) => current.filter((entry) => entry.id !== item.id));
     if (result === item.url) setResult(null);
@@ -410,6 +412,8 @@ export default function ImageGen() {
                 ))}
               </div>
             </div>
+
+            {engine in UNIC_IMAGE_MODELS && <p className="text-xs text-[hsl(var(--text-dim))]">{UNIC_IMAGE_HINT}</p>}
 
             {engine in UNIC_IMAGE_MODELS ? <UnicCodeGate /> : !getRunwareKey() && !cloudAIReady() && <TeamCodeGate />}
 

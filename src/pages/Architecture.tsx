@@ -6,6 +6,9 @@ import ImageDropZone from "@/components/ImageDropZone";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import { runArchitecture } from "@/lib/unicAI";
+import { useAuth } from "@/contexts/AuthContext";
+import { recordHistory } from "@/lib/history";
+import HistoryList from "@/components/HistoryList";
 import room from "@/assets/arquitetura/room.jpg";
 import sofa from "@/assets/arquitetura/sofa.jpg";
 import house from "@/assets/arquitetura/house.jpg";
@@ -118,6 +121,7 @@ function Example({ src, label }: { src: string; label: string }) {
 }
 
 export default function Architecture() {
+  const { user } = useAuth();
   const [tool, setTool] = useState(tools[0]);
   const [photo, setPhoto] = useState<string | null>(null);
   const [object, setObject] = useState<string | null>(null);
@@ -153,14 +157,14 @@ export default function Architecture() {
     setLoading(true);
     setResult(null);
     try {
-      setResult(
-        await runArchitecture({
-          model: tool.model,
-          images: tool.needsObject && object ? [photo, object] : [photo],
-          prompt: prompt.trim(),
-          scenario: tool.scenario ? scenario : undefined,
-        }),
-      );
+      const url = await runArchitecture({
+        model: tool.model,
+        images: tool.needsObject && object ? [photo, object] : [photo],
+        prompt: prompt.trim(),
+        scenario: tool.scenario ? scenario : undefined,
+      });
+      setResult(url);
+      recordHistory(user?.id, { type: "render", url, prompt: prompt.trim(), engine: tool.name });
       toast.success("Imagem pronta!");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível gerar.");
@@ -286,6 +290,11 @@ export default function Architecture() {
             </div>
           </section>
         )}
+
+        <section>
+          <h2 className={labelClass}>Seus renders</h2>
+          <HistoryList types={["render"]} />
+        </section>
       </div>
     </ToolPageLayout>
   );

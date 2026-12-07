@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
+import { confirmAction } from "@/components/ConfirmDialog";
 import UnicFailures from "@/components/UnicFailures";
 import { cloudAdminRotate, cloudConnected } from "@/lib/cloudSync";
 
@@ -70,12 +71,12 @@ export default function AdminPanel() {
         fetchUsers();
     };
 
-    const handleDelete = (email: string) => {
+    const handleDelete = async (email: string) => {
         if (email.toLowerCase() === "canalderespeito@gmail.com") {
             toast.error("O admin master não pode ser removido.");
             return;
         }
-        if (!confirm(`Remover ${email} deste Mac?`)) return;
+        if (!(await confirmAction({ title: "Remover este usuário?", description: `A conta ${email} sai deste computador.`, action: "Remover" }))) return;
         deleteUser(email);
         toast.success("Usuário removido.");
         fetchUsers();

@@ -16,6 +16,8 @@ export const UNIC_IMAGE_MODELS: Record<string, string> = {
   "Z-Image Turbo": "z-image-turbo",
 };
 
+export const UNIC_IMAGE_HINT = "FLUX 3 Klein gera em até 2048 px. Os outros modelos, e as edições com referência, vão até 1024 px.";
+
 export const UNIC_VIDEO_MODELS: Record<string, { id: string; min: number; max: number; images?: boolean; hint: string }> = {
   "H3 Fast Texto": { id: "h3-minimax-t2v-fast", min: 5, max: 15, hint: "MiniMax H3 Fast: texto para vídeo em 768p, com som. Sempre em 16:9." },
   "H3 Fast Referências": { id: "h3-minimax-ref-to-video-fast", min: 5, max: 15, images: true, hint: "MiniMax H3 Fast: use Referência, Frame Inicial ou os dois. A proporção segue a primeira imagem. O Frame Final não é usado." },
@@ -218,11 +220,25 @@ export function transcriptText(raw: string): string {
   }
 }
 
-export async function transcribe(file: File, language: string): Promise<string> {
-  const [{ url }] = await run({ modelo: "speech-to-text", idioma: language }, await toSpeechAudio(file));
+export async function fetchTranscript(url: string): Promise<string> {
   const resp = await fetch(url);
-  if (!resp.ok) throw new Error("A transcrição ficou pronta, mas não abriu. Tente de novo.");
+  if (!resp.ok) throw new Error("A transcrição não abriu. Tente de novo.");
   return transcriptText(await resp.text());
+}
+
+export async function transcribe(file: File, language: string): Promise<{ text: string; url: string }> {
+  const [{ url }] = await run({ modelo: "speech-to-text", idioma: language }, await toSpeechAudio(file));
+  return { text: await fetchTranscript(url), url };
+}
+
+export interface UnicUsage {
+  tipo: "imagem" | "video" | "audio" | "texto";
+  usados: number;
+  limite: number;
+}
+
+export async function getUnicUsage(): Promise<UnicUsage[]> {
+  return (await call("/uso", unicCode())).uso;
 }
 
 export interface UnicFailure {

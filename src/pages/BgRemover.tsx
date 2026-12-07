@@ -5,8 +5,11 @@ import ToolPageLayout from "@/components/ToolPageLayout";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import { removeBackground } from "@/lib/unicAI";
+import { useAuth } from "@/contexts/AuthContext";
+import { recordHistory } from "@/lib/history";
 
 export default function BgRemover() {
+  const { user } = useAuth();
   const [preview, setPreview] = useState<string | null>(null);
   const [fileName, setFileName] = useState("");
   const [loading, setLoading] = useState(false);
@@ -31,7 +34,9 @@ export default function BgRemover() {
     setLoading(true);
     setResult(null);
     try {
-      setResult(await removeBackground(preview));
+      const url = await removeBackground(preview);
+      setResult(url);
+      recordHistory(user?.id, { type: "background", url, prompt: fileName, engine: "Remover fundo" });
       toast.success("Fundo removido!");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível remover o fundo.");

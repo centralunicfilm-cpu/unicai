@@ -15,7 +15,6 @@ import {
     X,
     LayoutDashboard,
     Zap,
-    Download,
     Wifi,
     Clapperboard,
     Scissors,
@@ -48,9 +47,8 @@ const studioItems = [
     { title: "Sketch para Render", href: "/arquitetura", icon: Armchair, description: "Esboços, plantas e ambientes" },
     { title: "Remover Fundo", href: "/bg-remover", icon: Scissors, description: "Recorte imagens com fundo transparente" },
     { title: "Limpeza de Áudio", href: "/audio-cleaner", icon: Music, description: "Separe a voz da música" },
-    { title: "Narração IA", href: "/narration", icon: Mic, description: "Clone uma voz ou use a ElevenLabs" },
+    { title: "Narração IA", href: "/narration", icon: Mic, description: "Leia um texto com a voz de um áudio" },
     { title: "Transcrição", href: "/transcription", icon: FileText, description: "Transforme áudio em texto" },
-    { title: "Downloader", href: "/youtube-downloader", icon: Download, description: "Baixe vídeos de múltiplas plataformas" },
 ];
 
 const toolItems = [
@@ -170,13 +168,6 @@ export default function Navbar() {
                 </div>
 
                 <div className="flex items-center gap-3 absolute right-0">
-                    <div className="hidden sm:flex items-center gap-2 pr-4 border-r border-white/5">
-                        <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-orange/10 border border-orange/20">
-                            <span className="w-1.5 h-1.5 rounded-full bg-orange animate-pulse" />
-                            <span className="text-[10px] font-bold text-orange tracking-[0.2em] uppercase">PRO</span>
-                        </div>
-                    </div>
-
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                             <Button variant="ghost" className="relative h-10 w-10 rounded-full bg-white/5 hover:bg-white/10 border border-white/5 p-0 group overflow-visible">
@@ -204,7 +195,7 @@ export default function Navbar() {
                                     </div>
                                     <div className="flex flex-col space-y-1 overflow-hidden">
                                         <p className="text-xs font-bold leading-none truncate tracking-wide text-white uppercase italic">{profile?.full_name || user?.email?.split("@")[0]}</p>
-                                        <p className="text-[9px] leading-none text-white/40 tracking-widest uppercase">Membro Premium</p>
+                                        <p className="text-[9px] leading-none text-white/40 tracking-widest uppercase">{profile?.role === "admin_master" ? "Administrador" : "Equipe"}</p>
                                     </div>
                                 </div>
                             </DropdownMenuLabel>
@@ -220,7 +211,7 @@ export default function Navbar() {
                             <DropdownMenuItem className="focus:bg-white/5 focus:text-white cursor-pointer py-3 rounded-xl transition-all" asChild>
                                 <Link to="/my-plan" className="flex items-center">
                                     <Zap className="mr-3 h-4 w-4 text-orange" />
-                                    <span className="text-xs font-bold tracking-widest uppercase">Meu Plano</span>
+                                    <span className="text-xs font-bold tracking-widest uppercase">Uso da equipe</span>
                                 </Link>
                             </DropdownMenuItem>
 
@@ -290,6 +281,13 @@ export default function Navbar() {
                             className="inline-flex items-center px-4 py-2 rounded-full border border-orange/30 bg-orange/10 text-[10px] font-bold tracking-[0.2em] uppercase text-orange"
                         >
                             Prompts Cinema
+                        </Link>
+                        <Link
+                            to="/history"
+                            onClick={() => setIsOpen(false)}
+                            className="inline-flex items-center px-4 py-2 rounded-full border border-white/10 bg-white/5 text-[10px] font-bold tracking-[0.2em] uppercase text-white/70"
+                        >
+                            Histórico
                         </Link>
                     </div>
                 </div>

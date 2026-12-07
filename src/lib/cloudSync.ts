@@ -1,4 +1,4 @@
-// Sincronia ONLINE via Worker Cloudflare (entre redes, sem Supabase).
+// Sincronia ONLINE via Worker Cloudflare (entre redes).
 // Imagens viajam (R2); VÍDEOS NÃO — só metadados, o arquivo fica local.
 // Auth: código da equipe (TEAM_SECRET do Worker).
 

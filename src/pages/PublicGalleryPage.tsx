@@ -4,6 +4,7 @@ import { Filter, Image as ImageIcon, Film, Download, Maximize2, Trash2, Pencil, 
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
+import { confirmAction } from "@/components/ConfirmDialog";
 import FullscreenViewer from "@/components/FullscreenViewer";
 import MediaMetaEditor from "@/components/MediaMetaEditor";
 import { resolveGallery, removeFromGallery, type ResolvedGalleryItem } from "@/lib/localGallery";
@@ -63,11 +64,13 @@ export default function PublicGalleryPage() {
 
   useEffect(() => {
     loadItems();
+    window.addEventListener("unicfilm:gallery", loadItems);
+    return () => window.removeEventListener("unicfilm:gallery", loadItems);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleDelete = (id: string) => {
-    if (!confirm("Apagar da galeria e dos seus recentes neste computador?")) return;
+  const handleDelete = async (id: string) => {
+    if (!(await confirmAction({ title: "Apagar esta publicação?", description: "Ela sai da galeria e dos recentes neste computador." }))) return;
     removeFromGallery(id);
     setItems((prev) => prev.filter((item) => item.id !== id));
     toast.success("Publicação removida.");

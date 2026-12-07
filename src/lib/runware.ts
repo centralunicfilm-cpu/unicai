@@ -1,7 +1,5 @@
-// Acesso direto à Runware (sem Supabase).
+// Acesso direto à Runware.
 // A key fica em VITE_RUNWARE_API_KEY no .env — mesma key que era usada na Edge Function.
-import { deleteBlob } from "./mediaCache";
-
 export function getRunwareKey(): string | null {
   const key = import.meta.env.VITE_RUNWARE_API_KEY as string | undefined;
   return key && key.trim().length > 0 ? key.trim() : null;
@@ -127,35 +125,4 @@ export function fileToDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("Não foi possível ler a imagem de referência."));
     reader.readAsDataURL(file);
   });
-}
-
-// ---- Histórico local (por usuário, neste Mac) ----
-export interface LocalHistoryItem {
-  id: string;
-  url: string;
-  prompt: string;
-  engine: string;
-  type: "image" | "video";
-  createdAt: string;
-}
-
-export function loadLocalHistory(userId: string, type: "image" | "video"): LocalHistoryItem[] {
-  try {
-    const raw = localStorage.getItem(`unicfilm.local.history.${userId}.${type}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch { return []; }
-}
-
-export function saveLocalHistoryItem(userId: string, item: LocalHistoryItem) {
-  const current = loadLocalHistory(userId, item.type);
-  const next = [item, ...current].slice(0, 20);
-  localStorage.setItem(`unicfilm.local.history.${userId}.${item.type}`, JSON.stringify(next));
-}
-
-export function removeLocalHistoryItem(userId: string, type: "image" | "video", id: string) {
-  const next = loadLocalHistory(userId, type).filter((item) => item.id !== id);
-  localStorage.setItem(`unicfilm.local.history.${userId}.${type}`, JSON.stringify(next));
-  if (type === "image") void deleteBlob(`img-${id}`);
 }

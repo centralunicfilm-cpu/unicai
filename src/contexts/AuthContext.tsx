@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
 
-// ---- Tipos locais (sem Supabase) ----
+// ---- Contas locais, guardadas neste navegador ----
 export interface LocalUser {
   id: string;
   email: string;
@@ -13,7 +13,6 @@ interface Profile {
   avatar_url: string | null;
   role: 'user' | 'admin_master' | null;
   status: 'active' | 'blocked' | null;
-  credits: number | null;
 }
 
 interface StoredAccount {
@@ -24,6 +23,7 @@ interface StoredAccount {
   role: 'user' | 'admin_master';
   status: 'active' | 'blocked';
   createdAt: string;
+  avatar?: string; // imagem pequena em data URL
 }
 
 interface AuthContextType {
@@ -37,6 +37,8 @@ interface AuthContextType {
   localSignUp: (name: string, email: string, password: string) => Promise<string | null>;
   localResetPassword: (email: string, newPassword: string) => Promise<string | null>;
   updateProfileName: (name: string) => Promise<string | null>;
+  updateAvatar: (dataUrl: string) => string | null;
+  changePassword: (current: string, next: string) => Promise<string | null>;
   hasLocalAccount: boolean;
   // admin
   listUsers: () => StoredAccount[];
@@ -55,6 +57,8 @@ const AuthContext = createContext<AuthContextType>({
   localSignUp: async () => "Modo local indisponível",
   localResetPassword: async () => "Modo local indisponível",
   updateProfileName: async () => "Modo local indisponível",
+  updateAvatar: () => "Modo local indisponível",
+  changePassword: async () => "Modo local indisponível",
   hasLocalAccount: false,
   listUsers: () => [],
   setUserStatus: () => { },
@@ -103,10 +107,9 @@ const toProfile = (account: StoredAccount): Profile => ({
   id: `profile-${account.id}`,
   user_id: account.id,
   full_name: account.name,
-  avatar_url: null,
+  avatar_url: account.avatar ?? null,
   role: account.role,
   status: account.status,
-  credits: null,
 });
 
 const toUser = (account: StoredAccount): LocalUser => ({
@@ -246,6 +249,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null;
   };
 
+  const updateAvatar = (dataUrl: string) => {
+    if (!user) return "Sem sessão ativa.";
+    try {
+      writeAccounts(readAccounts().map((a) => (a.id === user.id ? { ...a, avatar: dataUrl } : a)));
+    } catch {
+      return "Sem espaço neste navegador para guardar a foto.";
+    }
+    loadSession();
+    return null;
+  };
+
+  const changePassword = async (current: string, next: string) => {
+    const account = readAccounts().find((a) => a.id === user?.id);
+    if (!account) return "Sem sessão ativa.";
+    if (account.passwordHash !== await hashSecret(current)) return "Senha atual incorreta.";
+    return localResetPassword(account.email, next);
+  };
+
   const refreshProfile = async () => {
     loadSession();
   };
@@ -290,7 +311,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       user, session, profile, loading, signOut, refreshProfile,
-      localSignIn, localSignUp, localResetPassword, updateProfileName,
+      localSignIn, localSignUp, localResetPassword, updateProfileName, updateAvatar, changePassword,
       hasLocalAccount: readAccounts().length > 0,
       listUsers, setUserStatus, deleteUser,
     }}>
