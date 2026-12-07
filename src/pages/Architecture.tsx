@@ -5,7 +5,8 @@ import ToolPageLayout from "@/components/ToolPageLayout";
 import ImageDropZone from "@/components/ImageDropZone";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
-import { runArchitecture } from "@/lib/unicAI";
+import GptEffort from "@/components/GptEffort";
+import { runArchitecture, type GptEffortLevel } from "@/lib/unicAI";
 import { useAuth } from "@/contexts/AuthContext";
 import { recordHistory } from "@/lib/history";
 import HistoryList from "@/components/HistoryList";
@@ -21,7 +22,8 @@ import floorAfter from "@/assets/arquitetura/floor.webp";
 import sketchAfter from "@/assets/arquitetura/sketchr.webp";
 
 interface Tool {
-  model: string;
+  /** Modelo do plano da ModelsLab. Sem ele, a ferramenta usa só o GPT Image 2.6. */
+  model?: string;
   name: string;
   description: string;
   photo: string;
@@ -30,18 +32,29 @@ interface Tool {
   needsObject?: boolean;
   needsPrompt?: boolean;
   scenario?: boolean;
+  /** Modelo cobrado por imagem (GPT Image 2.6). O resultado sai na proporção do esboço. */
+  gptModel?: string;
   example?: { before: string; object?: string; after: string; prompt: string };
 }
 
 const tools: Tool[] = [
   {
     model: "sketch-renderer",
+    gptModel: "gpt-sketch-render",
     name: "Esboço para foto",
     description: "Envie o esboço da fachada ou do interior e receba uma foto realista.",
     photo: "Esboço",
     placeholder: "Ex.: casa moderna, paredes brancas, madeira e vidro",
     action: "Transformar em foto",
     example: { before: sketch, after: sketchAfter, prompt: "Modern house, white walls, large windows, wood accents" },
+  },
+  {
+    gptModel: "gpt-sketch-show",
+    name: "Sketch para Show",
+    description: "Envie o esboço do palco e receba uma foto realista do show montado, com LED, estrutura e luz.",
+    photo: "Esboço do palco",
+    placeholder: "Ex.: show sertanejo à noite, painéis de LED com fogo, luz âmbar, fumaça baixa, público na frente",
+    action: "Transformar em show",
   },
   {
     model: "interior",
@@ -111,6 +124,15 @@ async function assetToDataUrl(src: string): Promise<string> {
   });
 }
 
+function imageAspect(src: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img.naturalWidth / img.naturalHeight);
+    img.onerror = () => reject(new Error("Não foi possível abrir o esboço."));
+    img.src = src;
+  });
+}
+
 function Example({ src, label }: { src: string; label: string }) {
   return (
     <figure className="min-w-0 flex-1">
@@ -127,6 +149,8 @@ export default function Architecture() {
   const [object, setObject] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [scenario, setScenario] = useState("beach");
+  const [useGpt, setUseGpt] = useState(true);
+  const [effort, setEffort] = useState<GptEffortLevel>("medio");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
@@ -156,15 +180,18 @@ export default function Architecture() {
     if (!ready || loading || !photo) return;
     setLoading(true);
     setResult(null);
+    const gpt = tool.gptModel && (useGpt || !tool.model);
     try {
       const url = await runArchitecture({
-        model: tool.model,
+        model: (gpt ? tool.gptModel : tool.model)!,
         images: tool.needsObject && object ? [photo, object] : [photo],
         prompt: prompt.trim(),
         scenario: tool.scenario ? scenario : undefined,
+        aspect: gpt ? await imageAspect(photo) : undefined,
+        effort: gpt ? effort : undefined,
       });
       setResult(url);
-      recordHistory(user?.id, { type: "render", url, prompt: prompt.trim(), engine: tool.name });
+      recordHistory(user?.id, { type: "render", url, prompt: prompt.trim(), engine: gpt ? `${tool.name} · GPT Image 2.6` : tool.name });
       toast.success("Imagem pronta!");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível gerar.");
@@ -174,13 +201,13 @@ export default function Architecture() {
   };
 
   return (
-    <ToolPageLayout icon={Armchair} title="SKETCH PARA RENDER" subtitle="Transforme esboços e plantas em render, redecore ambientes e troque cenários" badge="IA">
+    <ToolPageLayout icon={Armchair} title="SKETCH PARA RENDER" subtitle="Transforme esboços, palcos e plantas em render, redecore ambientes e troque cenários" badge="IA">
       <div className="max-w-6xl mx-auto space-y-8">
         <div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2">
             {tools.map((t) => (
               <button
-                key={t.model}
+                key={t.name}
                 onClick={() => selectTool(t)}
                 disabled={loading}
                 aria-pressed={tool === t}
@@ -201,6 +228,34 @@ export default function Architecture() {
                 <ImageDropZone label="Foto do objeto" optional={false} value={object} onChange={(url) => setObject(url)} accept="image/png,image/jpeg,image/webp" />
               )}
             </div>
+
+            {tool.gptModel && (
+              <div>
+                <span className={labelClass}>Modelo</span>
+                {tool.model && (
+                  <div className="grid grid-cols-2 gap-2 mb-2">
+                    {[true, false].map((gpt) => (
+                      <button
+                        key={String(gpt)}
+                        onClick={() => setUseGpt(gpt)}
+                        disabled={loading}
+                        aria-pressed={useGpt === gpt}
+                        className={`py-2.5 rounded-xl text-xs font-bold transition-all disabled:cursor-not-allowed ${useGpt === gpt ? "bg-white text-black" : "bg-white/5 text-white/50 hover:text-white"}`}
+                      >
+                        {gpt ? "GPT Image 2.6" : "ModelsLab"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="text-xs text-[hsl(var(--text-dim))]">
+                  {useGpt || !tool.model ? "GPT Image 2.6, na proporção do esboço." : "Incluso no plano da ModelsLab."}
+                </p>
+              </div>
+            )}
+
+            {tool.gptModel && (useGpt || !tool.model) && (
+              <GptEffort value={effort} onChange={setEffort} disabled={loading} />
+            )}
 
             {tool.scenario && (
               <div>

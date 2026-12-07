@@ -4,7 +4,8 @@ import ToolPageLayout from "@/components/ToolPageLayout";
 import ImageDropZone from "@/components/ImageDropZone";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
-import { generateUnicImage, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
+import GptEffort from "@/components/GptEffort";
+import { generateUnicImage, GPT_ENGINE, type GptEffortLevel, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
 import { useAuth } from "@/contexts/AuthContext";
 import { recordHistory } from "@/lib/history";
 import HistoryList from "@/components/HistoryList";
@@ -15,7 +16,8 @@ const thumbStyles = ["Dramático", "Minimalista", "Bold Text", "Cinematográfico
 
 export default function ThumbnailGen() {
   const { user } = useAuth();
-  const [engine, setEngine] = useState(Object.keys(UNIC_IMAGE_MODELS)[0]);
+  const [engine, setEngine] = useState("FLUX 3 Klein");
+  const [effort, setEffort] = useState<GptEffortLevel>("medio");
   const [title, setTitle] = useState("");
   const [platform, setPlatform] = useState("YouTube");
   const [thumbStyle, setThumbStyle] = useState("Dramático");
@@ -35,6 +37,7 @@ export default function ThumbnailGen() {
     try {
       const { imageUrl } = await generateUnicImage({
         engine,
+        effort,
         prompt: `Professional ${platform} thumbnail for a video titled "${title.trim()}". ${thumbStyle} style, bold readable typography with the title text, high contrast, eye-catching composition`,
         style: thumbStyle,
         ratio,
@@ -121,7 +124,7 @@ export default function ThumbnailGen() {
 
             <div>
               <span className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Modelo</span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {Object.keys(UNIC_IMAGE_MODELS).map((name) => (
                   <button
                     key={name}
@@ -135,6 +138,8 @@ export default function ThumbnailGen() {
               </div>
               <p className="mt-2 text-xs text-[hsl(var(--text-dim))]">{UNIC_IMAGE_HINT}</p>
             </div>
+
+            {engine === GPT_ENGINE && <GptEffort value={effort} onChange={setEffort} />}
 
             <UnicCodeGate />
 

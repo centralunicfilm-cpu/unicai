@@ -15,6 +15,8 @@ invocation_logs = false
 [vars]
 MAX_SIMULTANEAS = "2"   # baixo de propósito: a conta ModelsLab é dividida com outros apps
 IMAGENS_DIA = "400"     # equipe toda
+GPT_DIA = "60"          # GPT Image 2.6: equipe toda; cada imagem é cobrada na Runware
+MAX_GPT = "4"           # GPT Image 2.6 ao mesmo tempo
 VIDEOS_DIA = "80"       # equipe toda
 AUDIOS_DIA = "200"      # equipe toda; transcrições têm contagem própria, com o mesmo limite
 
@@ -35,4 +37,4 @@ bindings = [{ name = "CONTROLE", class_name = "Controle" }]
 tag = "v1"
 new_sqlite_classes = ["Controle"]
 
-# Segredos (nunca neste arquivo): MODELSLAB_API_KEY e TEAM_PASSWORD
+# Segredos (nunca neste arquivo): MODELSLAB_API_KEY, TEAM_PASSWORD e RUNWARE_API_KEY (GPT Image 2.6)

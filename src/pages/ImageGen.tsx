@@ -19,7 +19,8 @@ import { displayTitle, getMeta, matchesMeta, subscribeMeta } from "@/lib/mediaMe
 import { confirmAction } from "@/components/ConfirmDialog";
 import TeamCodeGate from "@/components/TeamCodeGate";
 import UnicCodeGate from "@/components/UnicCodeGate";
-import { generateUnicImage, SHOW_OTHER_ENGINES, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
+import GptEffort from "@/components/GptEffort";
+import { generateUnicImage, GPT_ENGINE, type GptEffortLevel, SHOW_OTHER_ENGINES, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
 import { fetchAndCache, loadBlobUrl } from "@/lib/mediaCache";
 import { IMAGE_PREFILL_KEY } from "@/pages/Prompts";
 
@@ -58,6 +59,7 @@ export default function ImageGen() {
   const [fsGalIndex, setFsGalIndex] = useState<number | null>(null);
   const [prompt, setPrompt] = useState("");
   const [engine, setEngine] = useState(unicEngines[0]);
+  const [effort, setEffort] = useState<GptEffortLevel>("medio");
   const [style, setStyle] = useState("Cinematográfico");
   const [ratio, setRatio] = useState("16:9");
   const [loading, setLoading] = useState(false);
@@ -198,7 +200,7 @@ export default function ImageGen() {
         referenceImages: validReferenceImages,
       };
       const { imageUrl } = engine in UNIC_IMAGE_MODELS
-        ? await generateUnicImage(payload)
+        ? await generateUnicImage({ ...payload, effort })
         : getRunwareKey()
         ? await generateImageDirect(payload)
         : await generateImageViaCloud(payload);
@@ -375,7 +377,7 @@ export default function ImageGen() {
                   <>
                     <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Outras engines</label>
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                      {engines.map((e) => (
+                      {engines.filter((e) => !(e in UNIC_IMAGE_MODELS)).map((e) => (
                         <button
                           key={e}
                           onClick={() => selectEngine(e)}
@@ -418,6 +420,8 @@ export default function ImageGen() {
                 ))}
               </div>
             </div>
+
+            {engine === GPT_ENGINE && <GptEffort value={effort} onChange={setEffort} />}
 
             {engine in UNIC_IMAGE_MODELS && <p className="text-xs text-[hsl(var(--text-dim))]">{UNIC_IMAGE_HINT}</p>}
 

@@ -1,6 +1,6 @@
 # UNIC AI (Worker `unic-ai`)
 
-Ponte entre o site e a ModelsLab. A chave e a senha ficam só no Cloudflare.
+Ponte entre o site e a ModelsLab, e a Runware no GPT Image 2.6. As chaves e a senha ficam só no Cloudflare.
 É independente do `unicfilm-relay` (chat e galeria).
 
 ## Segredos
@@ -9,13 +9,17 @@ Rode nesta pasta. O valor é pedido no terminal e não aparece no código.
 
     npx wrangler secret put MODELSLAB_API_KEY
     npx wrangler secret put TEAM_PASSWORD
+    npx wrangler secret put RUNWARE_API_KEY
+
+`RUNWARE_API_KEY` liga o GPT Image 2.6, que é cobrado por imagem na conta da Runware.
+Sem ela, só esse modelo fica desligado.
 
 `TEAM_PASSWORD` é a senha única da equipe, com 8 caracteres ou mais. Para trocar,
 rode o comando de novo: a senha antiga para de funcionar para todos.
 
 ## Limites
 
-Em `wrangler.toml`: `MAX_SIMULTANEAS`, `IMAGENS_DIA`, `VIDEOS_DIA` e `AUDIOS_DIA`, somando a equipe toda. Depois de mudar: `npx wrangler deploy`.
+Em `wrangler.toml`: `MAX_SIMULTANEAS`, `IMAGENS_DIA`, `VIDEOS_DIA` e `AUDIOS_DIA`, e `GPT_DIA` e `MAX_GPT` para o GPT Image 2.6, somando a equipe toda. Depois de mudar: `npx wrangler deploy`.
 
 ## Arquivos
 

@@ -5,7 +5,7 @@ import UnicCodeGate from "@/components/UnicCodeGate";
 import { Progress } from "@/components/ui/progress";
 import { getUnicUsage, subscribeUnicCode, unicCode, type UnicUsage } from "@/lib/unicAI";
 
-const labels: Record<UnicUsage["tipo"], string> = { imagem: "Imagens", video: "Vídeos", audio: "Áudios", texto: "Transcrições" };
+const labels: Record<UnicUsage["tipo"], string> = { imagem: "Imagens", gpt: "GPT Image 2.6 (cobrado por imagem)", video: "Vídeos", audio: "Áudios", texto: "Transcrições" };
 
 export default function MyPlan() {
   const [usage, setUsage] = useState<UnicUsage[]>([]);

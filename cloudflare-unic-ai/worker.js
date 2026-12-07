@@ -1,5 +1,6 @@
-// UNIC AI — recebe pedidos do site, confere a senha e chama a ModelsLab.
-// A chave (MODELSLAB_API_KEY) e a senha única da equipe (TEAM_PASSWORD) são segredos do Worker.
+// UNIC AI — recebe pedidos do site, confere a senha e chama a ModelsLab
+// ou a Runware (só o GPT Image 2.6, cobrado por imagem).
+// As chaves (MODELSLAB_API_KEY, RUNWARE_API_KEY) e a senha única da equipe (TEAM_PASSWORD) são segredos do Worker.
 import { DurableObject } from "cloudflare:workers";
 
 const CORS = {
@@ -15,6 +16,9 @@ const MODELOS = {
   "flux-3-klein": { tipo: "imagem", montar: imagem },
   "flux-2-dev": { tipo: "imagem", montar: imagem },
   "z-image-turbo": { tipo: "imagem", montar: imagem },
+  "gpt-image-2.6": { tipo: "gpt", montar: gptImagem },
+  "gpt-sketch-render": { tipo: "gpt", semPrompt: true, montar: gptSketch },
+  "gpt-sketch-show": { tipo: "gpt", semPrompt: true, montar: gptSketch },
   "background-remover-1": { tipo: "imagem", semPrompt: true, montar: removerFundo },
   "interior": { tipo: "imagem", semPrompt: true, montar: arquitetura },
   "Interior-Mixer": { tipo: "imagem", semPrompt: true, montar: arquitetura },
@@ -128,6 +132,47 @@ function removerObjeto(modelo, d, refs) {
   return { rota: "interior/object_removal", corpo: { model_id: modelo, init_image: refs[0], object_name: d.prompt.slice(0, 300) } };
 }
 
+// ---------- GPT Image 2.6 (Runware) ----------
+// Nenhum lado passa de 1500 px, para controlar o custo. A API pede múltiplos de 16 (daí 1488) e no máximo 3:1.
+function tamanhoGPT(aspecto) {
+  const r = Math.max(0.35, Math.min(2.9, aspecto));
+  const menor = (x) => Math.round(x / 16) * 16;
+  return r >= 1 ? { width: 1488, height: menor(1488 / r) } : { width: menor(1488 * r), height: 1488 };
+}
+
+function tarefaGPT(prompt, aspecto, esforco, refs) {
+  return {
+    runware: {
+      taskType: "imageInference",
+      model: "openai:gpt-image@2.6-flare",
+      positivePrompt: prompt,
+      ...tamanhoGPT(aspecto),
+      numberResults: 1,
+      outputType: ["URL"],
+      outputFormat: "PNG",
+      deliveryMethod: "async",
+      settings: { thinkingLevel: esforco, quality: esforco, moderation: "auto", background: "auto" },
+      ...(refs.length ? { inputs: { referenceImages: refs } } : {}),
+    },
+  };
+}
+
+function gptImagem(modelo, d, refs) {
+  const [w, h] = d.proporcao.split(":").map(Number);
+  return tarefaGPT(d.prompt, w / h, d.esforco, refs);
+}
+
+const SKETCH_FIEL = "Keep exactly the same camera angle, framing, perspective, proportions and position of every element drawn. Do not add, remove or move structures. Remove sketch lines, paper texture, handwritten notes and dimension marks. ";
+const GPT_SKETCH = {
+  "gpt-sketch-render": "Turn this sketch into an ultra-realistic architectural photograph of the finished project. " + SKETCH_FIEL + "Real materials, accurate textures, natural light, soft shadows, professional architectural photography.",
+  "gpt-sketch-show": "Turn this stage design sketch into an ultra-realistic photograph of the finished concert stage, built and running during a live show. " + SKETCH_FIEL + "Render the drawn elements with real show materials: LED panels lit with vivid content, aluminium truss, risers, stage floor with reflections, moving lights with visible beams, light haze. Realistic scale, professional concert photography.",
+};
+
+function gptSketch(modelo, d, refs) {
+  if (refs.length !== 1) throw new Falha("Envie o esboço.");
+  return tarefaGPT(GPT_SKETCH[modelo] + (d.prompt ? ` Details requested by the designer: ${d.prompt}` : ""), d.aspecto, d.esforco, refs);
+}
+
 // Sem isto o H3 costuma inventar narração quando o prompt não pede fala.
 const PEDE_FALA = /["“”«»]|(^|[^\p{L}])(diz|dizem|dizendo|fala|falam|falando|conversa|canta|cantando|grita|sussurra|narra|narrador|narração|locução|locutor|diálogo|says?|speak|speaks|speaking|talk|talks|talking|sing|sings|singing|narrator|narration|dialogue|voice.?over)(?=$|[^\p{L}])/iu;
 const SEM_FALA = " Audio: only natural ambient sound and sound effects of the scene. No narrator, no voice-over, no speech, no dialogue, no singing.";
@@ -229,6 +274,44 @@ function interpretar(dados) {
   return { estado: "gerando" };
 }
 
+// ---------- Runware ----------
+async function postRunware(env, tarefa) {
+  const r = await fetch(env.RUNWARE_API || "https://api.runware.ai/v1", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.RUNWARE_API_KEY}` },
+    body: JSON.stringify([tarefa]),
+    signal: AbortSignal.timeout(60e3),
+  }).catch(() => null);
+  // incerto: o pedido pode ter chegado e estar sendo cobrado.
+  if (!r) return { estado: "falhou", temporario: true, incerto: true, motivo: "a Runware não respondeu" };
+  const j = await r.json().catch(() => null);
+  const erro = [j?.errors ?? j?.error].flat().filter(Boolean)[0];
+  if (erro || !r.ok) {
+    const motivo = `HTTP ${r.status} ${typeof erro === "string" ? erro : [erro?.code, erro?.message].filter(Boolean).join(": ")}`.trim().slice(0, 300);
+    return { estado: "falhou", motivo, temporario: r.status === 429 || r.status >= 500 || /rate.?limit|too many|concurren/i.test(motivo), incerto: r.status >= 500 };
+  }
+  const item = [j?.data].flat().find((d) => d?.taskUUID === tarefa.taskUUID);
+  return /^https?:\/\/\S+$/.test(item?.imageURL || "") ? { estado: "pronto", url: item.imageURL } : { estado: "gerando" };
+}
+
+function mensagemRunware(motivo) {
+  if (/nsfw|safety|prohibited|moderat|content.?policy/i.test(motivo)) return "A IA bloqueou este conteúdo. Mude o prompt ou a imagem.";
+  if (/HTTP 40[123]\b|api.?key|unauthor|credit|balance|billing/i.test(motivo)) return "Problema na conta da Runware (chave ou créditos). Avise o administrador.";
+  return "O GPT Image 2.6 não conseguiu gerar. Tente de novo ou troque o modelo.";
+}
+
+// O id da tarefa na Runware é o mesmo daqui: se a conexão cair no envio, a imagem paga
+// ainda é encontrada na consulta, em vez de ser pedida (e cobrada) outra vez.
+async function enviarRunware(env, controle, id, tarefa) {
+  await controle.acompanhar(id, `runware:${id}`);
+  const r = await postRunware(env, { ...tarefa, taskUUID: id });
+  if (r.estado === "pronto") return entregar(env, controle, id, "gpt", r.url);
+  if (r.estado === "falhou" && !r.incerto) {
+    throw r.temporario ? new Falha("O GPT Image 2.6 está ocupado. Tente em alguns segundos.", 503, r.motivo) : new Falha(mensagemRunware(r.motivo), 502, r.motivo);
+  }
+  return controle.ler(id);
+}
+
 function mensagemPublica(motivo) {
   if (/nsfw|safety|prohibited|moderat/i.test(motivo)) return "A IA bloqueou este conteúdo. Mude o prompt.";
   if (/api key|invalid key|unauthor|subscri|credit|balance/i.test(motivo)) return "Problema na conta da ModelsLab. Avise o administrador.";
@@ -237,9 +320,10 @@ function mensagemPublica(motivo) {
 
 async function atualizar(env, controle, job) {
   if (job.estado !== "gerando" || !job.consulta) return job;
-  const r = interpretar(await postML(env, job.consulta));
+  const runware = job.consulta.startsWith("runware:");
+  const r = runware ? await postRunware(env, { taskType: "getResponse", taskUUID: job.id }) : interpretar(await postML(env, job.consulta));
   if (r.estado === "gerando" || (r.estado === "falhou" && r.temporario)) return job;
-  if (r.estado === "falhou") return controle.falhar(job.id, "geração", r.motivo, mensagemPublica(r.motivo));
+  if (r.estado === "falhou") return controle.falhar(job.id, "geração", r.motivo, (runware ? mensagemRunware : mensagemPublica)(r.motivo));
   return entregar(env, controle, job.id, job.tipo, r.url);
 }
 
@@ -273,7 +357,10 @@ export class Controle extends DurableObject {
     for (const j of presas) this.falhar(j.id, "tempo", j.consulta ? "não terminou em 30 minutos" : "o envio foi interrompido", "A geração demorou demais.");
     const { usados, limite } = this.usoDoDia(pessoa, tipo);
     if (usados >= limite) return { limite };
-    if (this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE estado = 'gerando'").one().n >= numero(this.env.MAX_SIMULTANEAS, 2)) return { cheio: true };
+    // O GPT Image 2.6 usa outra conta: as vagas dele não disputam com as da ModelsLab.
+    const gpt = tipo === "gpt" ? 1 : 0;
+    const vagas = gpt ? numero(this.env.MAX_GPT, 4) : numero(this.env.MAX_SIMULTANEAS, 2);
+    if (this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE estado = 'gerando' AND (tipo = 'gpt') = ?", gpt).one().n >= vagas) return { cheio: true };
     const id = crypto.randomUUID();
     this.sql.exec("INSERT INTO jobs (id, pessoa, tipo, estado, criado, modelo) VALUES (?, ?, ?, 'gerando', ?, ?)", id, pessoa, tipo, agora, modelo);
     return { id };
@@ -281,11 +368,11 @@ export class Controle extends DurableObject {
   usoDoDia(pessoa, tipo) {
     const inicioDia = Math.floor((Date.now() - 3 * HORA) / (24 * HORA)) * 24 * HORA + 3 * HORA; // meia-noite de Brasília
     const usados = this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE pessoa = ? AND tipo = ? AND estado <> 'falhou' AND criado >= ?", pessoa, tipo, inicioDia).one().n;
-    const limite = { video: numero(this.env.VIDEOS_DIA, 80), imagem: numero(this.env.IMAGENS_DIA, 400) }[tipo] ?? numero(this.env.AUDIOS_DIA, 200);
+    const limite = { video: numero(this.env.VIDEOS_DIA, 80), imagem: numero(this.env.IMAGENS_DIA, 400), gpt: numero(this.env.GPT_DIA, 60) }[tipo] ?? numero(this.env.AUDIOS_DIA, 200);
     return { tipo, usados, limite };
   }
   uso(pessoa) {
-    return ["imagem", "video", "audio", "texto"].map((tipo) => this.usoDoDia(pessoa, tipo));
+    return ["imagem", "gpt", "video", "audio", "texto"].map((tipo) => this.usoDoDia(pessoa, tipo));
   }
   emAndamento() {
     return this.sql.exec("SELECT * FROM jobs WHERE estado = 'gerando'").toArray();
@@ -312,9 +399,8 @@ export class Controle extends DurableObject {
   // Não guarda prompt, senha nem chave. Repetições da mesma etapa contam uma vez.
   registrar(id, etapa, motivo) {
     const job = this.ler(id);
-    const chave = this.env.MODELSLAB_API_KEY;
     let texto = String(motivo || "sem detalhes");
-    if (chave) texto = texto.replaceAll(chave, "***");
+    for (const chave of [this.env.MODELSLAB_API_KEY, this.env.RUNWARE_API_KEY]) if (chave) texto = texto.replaceAll(chave, "***");
     const f = { codigo: id.slice(0, 8), etapa, modelo: job?.modelo || null, motivo: texto.slice(0, 500), segundos: Math.round((Date.now() - (job?.criado || Date.now())) / 1000) };
     const novo = this.sql.exec("INSERT OR IGNORE INTO falhas (job, etapa, quando, modelo, motivo, segundos) VALUES (?, ?, ?, ?, ?, ?) RETURNING job", id, etapa, Date.now(), f.modelo, f.motivo, f.segundos).toArray();
     if (novo.length) console.error(JSON.stringify({ evento: "falha", ...f }));
@@ -457,6 +543,8 @@ async function gerar(request, env, controle, pessoa, origem) {
   const dados = {
     prompt,
     proporcao: PROPORCOES.includes(b.proporcao) ? b.proporcao : "16:9",
+    aspecto: numero(b.aspecto, 16 / 9) || 16 / 9, // largura ÷ altura do esboço
+    esforco: b.esforco === "alto" ? "high" : "medium", // só o GPT Image 2.6 usa
     duracao: b.duracao,
     primeiroQuadro: b.primeiroQuadro === true,
     idioma: b.idioma,
@@ -465,6 +553,7 @@ async function gerar(request, env, controle, pessoa, origem) {
   };
   modelo.montar(b.modelo, dados, entradas); // valida antes de ocupar vaga
   const { tipo } = modelo;
+  if (tipo === "gpt" && !env.RUNWARE_API_KEY) throw new Falha("O GPT Image 2.6 ainda não foi ligado: falta a chave da Runware. Avise o administrador.", 503);
 
   let vaga = await controle.reservar(pessoa, tipo, b.modelo);
   if (vaga.cheio) {
@@ -472,12 +561,13 @@ async function gerar(request, env, controle, pessoa, origem) {
     await Promise.all((await controle.emAndamento()).map((j) => atualizar(env, controle, j)));
     vaga = await controle.reservar(pessoa, tipo, b.modelo);
   }
-  if (vaga.limite !== undefined) throw new Falha(`A equipe chegou ao limite de ${vaga.limite} ${{ video: "vídeos", imagem: "imagens", audio: "áudios", texto: "transcrições" }[tipo]} por dia.`, 429);
+  if (vaga.limite !== undefined) throw new Falha(`A equipe chegou ao limite de ${vaga.limite} ${{ video: "vídeos", imagem: "imagens", gpt: "imagens do GPT Image 2.6", audio: "áudios", texto: "transcrições" }[tipo]} por dia.`, 429);
   if (vaga.cheio) throw new Falha("A equipe já está gerando no máximo agora. Tente em alguns segundos.", 429);
 
   try {
     const refs = await Promise.all(entradas.map((r) => prepararRef(r, env, origem)));
-    const { rota, corpo } = modelo.montar(b.modelo, dados, refs);
+    const { rota, corpo, runware } = modelo.montar(b.modelo, dados, refs);
+    if (runware) return paraSite(await enviarRunware(env, controle, vaga.id, runware), origem);
     const resposta = await postML(env, baseML(env) + rota, corpo);
     const r = interpretar(resposta);
     if (r.estado === "pronto") return paraSite(await entregar(env, controle, vaga.id, tipo, r.url), origem);

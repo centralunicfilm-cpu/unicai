@@ -1,4 +1,4 @@
-// UNIC AI: modelos da ModelsLab pelo Worker "unic-ai". A chave fica no Worker;
+// UNIC AI: modelos da ModelsLab, e o GPT Image 2.6 da Runware, pelo Worker "unic-ai". As chaves ficam no Worker;
 // aqui só existe a senha da equipe, guardada neste navegador.
 
 // Endereço público (não é segredo): quem protege é a senha.
@@ -11,12 +11,16 @@ const CHANGED = "unicfilm:unicai";
 export const SHOW_OTHER_ENGINES: boolean = false;
 
 export const UNIC_IMAGE_MODELS: Record<string, string> = {
+  "GPT Image 2.6": "gpt-image-2.6",
   "FLUX 3 Klein": "flux-3-klein",
   "FLUX 2 Dev": "flux-2-dev",
   "Z-Image Turbo": "z-image-turbo",
 };
 
-export const UNIC_IMAGE_HINT = "FLUX 3 Klein gera em até 2048 px. Os outros modelos, e as edições com referência, vão até 1024 px.";
+export const GPT_ENGINE = "GPT Image 2.6";
+export type GptEffortLevel = "medio" | "alto";
+
+export const UNIC_IMAGE_HINT = "GPT Image 2.6 vai até 1500 px, com ou sem referência, e é cobrado por imagem. FLUX 3 Klein vai até 2048 px. Os outros, e as edições com referência no FLUX, vão até 1024 px.";
 
 export const UNIC_VIDEO_MODELS: Record<string, { id: string; min: number; max: number; images?: boolean; hint: string }> = {
   "H3 Fast Texto": { id: "h3-minimax-t2v-fast", min: 5, max: 15, hint: "MiniMax H3 Fast: texto para vídeo em 768p, com som. Sempre em 16:9." },
@@ -120,6 +124,7 @@ export async function generateUnicImage(args: {
   style: string;
   ratio: string;
   engine: string;
+  effort?: GptEffortLevel;
   referenceImages: string[];
 }): Promise<{ imageUrl: string }> {
   // Com referência o texto é uma instrução de edição: o estilo atrapalharia.
@@ -129,6 +134,7 @@ export async function generateUnicImage(args: {
     prompt,
     proporcao: args.ratio,
     referencias: args.referenceImages,
+    esforco: args.effort,
   });
   return { imageUrl };
 }
@@ -246,7 +252,7 @@ export async function exchangeHistory<T>(email: string, itens: T[], apagados: st
 }
 
 export interface UnicUsage {
-  tipo: "imagem" | "video" | "audio" | "texto";
+  tipo: "imagem" | "gpt" | "video" | "audio" | "texto";
   usados: number;
   limite: number;
 }
@@ -268,7 +274,7 @@ export async function listUnicFailures(): Promise<UnicFailure[]> {
   return (await call("/falhas", unicCode())).falhas;
 }
 
-export async function runArchitecture(args: { model: string; images: string[]; prompt: string; scenario?: string }): Promise<string> {
-  const [{ url }] = await run({ modelo: args.model, referencias: args.images, prompt: args.prompt, cenario: args.scenario });
+export async function runArchitecture(args: { model: string; images: string[]; prompt: string; scenario?: string; aspect?: number; effort?: GptEffortLevel }): Promise<string> {
+  const [{ url }] = await run({ modelo: args.model, referencias: args.images, prompt: args.prompt, cenario: args.scenario, aspecto: args.aspect, esforco: args.effort });
   return url;
 }
