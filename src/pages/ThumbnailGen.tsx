@@ -1,9 +1,14 @@
 import { useState } from "react";
-import { Paintbrush, Download, Loader2, Wand2, Image as ImageIcon } from "lucide-react";
+import { Paintbrush, Download, Loader2, Wand2 } from "lucide-react";
 import ToolPageLayout from "@/components/ToolPageLayout";
+import ImageDropZone from "@/components/ImageDropZone";
+import UnicCodeGate from "@/components/UnicCodeGate";
+import { downloadOriginalMedia } from "@/lib/sharedMedia";
+import { generateUnicImage } from "@/lib/unicAI";
 import ComponentGallery from "@/components/ComponentGallery";
 
 const platforms = ["YouTube", "Instagram", "TikTok", "LinkedIn", "Podcast"];
+const platformRatios: Record<string, string> = { YouTube: "16:9", Instagram: "3:4", TikTok: "9:16", LinkedIn: "16:9", Podcast: "1:1" };
 const thumbStyles = ["Dramático", "Minimalista", "Bold Text", "Cinematográfico", "Colorido", "Dark"];
 
 const mockThumbnails = [
@@ -33,7 +38,8 @@ export default function ThumbnailGen() {
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const resolution = platform === "YouTube" ? "1280x720" : platform === "Instagram" ? "1080x1350" : "1080x1080";
+  const [reference, setReference] = useState<string | null>(null);
+  const ratio = platformRatios[platform];
 
   const handleGenerate = async () => {
     if (!title.trim()) return;
@@ -42,26 +48,14 @@ export default function ThumbnailGen() {
     setResult(null);
 
     try {
-      const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "google/gemini-2.5-flash-image",
-          messages: [
-            {
-              role: "user",
-              content: `Create a professional ${platform} thumbnail (${resolution}) in ${thumbStyle} style for: "${title}". Bold typography, high contrast, eye-catching composition, professional video production quality, ultra high resolution.`,
-            },
-          ],
-          modalities: ["image", "text"],
-        }),
+      const { imageUrl } = await generateUnicImage({
+        engine: "FLUX 3 Klein",
+        prompt: `Professional ${platform} thumbnail for a video titled "${title.trim()}". ${thumbStyle} style, bold readable typography with the title text, high contrast, eye-catching composition`,
+        style: thumbStyle,
+        ratio,
+        referenceImages: reference ? [reference] : [],
       });
-
-      if (!response.ok) throw new Error("Erro ao gerar thumbnail");
-      const data = await response.json();
-      const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-      if (imageUrl) setResult(imageUrl);
-      else throw new Error("Nenhuma imagem gerada");
+      setResult(imageUrl);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -80,17 +74,7 @@ export default function ThumbnailGen() {
 
         {/* TOP: Reference Image with Drag & Drop */}
         <div className="w-full animate-fade-in-up">
-          <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase flex justify-between">
-            <span>Imagem de Referência</span>
-            <span className="text-orange text-[10px] lowercase italic">opcional</span>
-          </label>
-          <div className="group relative h-40 border-2 border-dashed border-[hsl(var(--border))] rounded-2xl flex flex-col items-center justify-center transition-all hover:border-orange/50 hover:bg-orange/5 cursor-pointer bg-[hsl(var(--surface))] overflow-hidden">
-            <div className="flex flex-col items-center gap-2 text-[hsl(var(--text-dim))] group-hover:text-orange/70">
-              <ImageIcon className="w-6 h-6 opacity-40 group-hover:scale-110 transition-transform" />
-              <span className="text-xs font-bold uppercase tracking-widest">Arraste sua Referência</span>
-              <p className="text-[10px] lowercase opacity-50">Ajude a IA a entender o estilo desejado</p>
-            </div>
-          </div>
+          <ImageDropZone value={reference} onChange={(url) => setReference(url)} height="h-40" />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -112,7 +96,7 @@ export default function ThumbnailGen() {
               <div>
                 <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase flex justify-between">
                   <span>Plataforma</span>
-                  <span className="text-orange text-[10px] lowercase tracking-normal">{resolution}</span>
+                  <span className="text-orange text-[10px] lowercase tracking-normal">{ratio}</span>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {platforms.map((p) => (
@@ -149,6 +133,8 @@ export default function ThumbnailGen() {
               </div>
             </div>
 
+            <UnicCodeGate />
+
             <button
               onClick={handleGenerate}
               disabled={loading || !title.trim()}
@@ -169,7 +155,7 @@ export default function ThumbnailGen() {
                   <p className="text-[10px] font-bold tracking-[0.2em] text-orange uppercase">Renderizando...</p>
                 </div>
               )}
-              {result && !loading && <img src={result} alt="Thumbnail" className="w-full h-full object-cover rounded-xl" />}
+              {result && !loading && <img src={result} alt="Thumbnail" className="w-full h-full object-contain rounded-xl" />}
               {!result && !loading && (
                 <div className="flex flex-col items-center gap-4 text-[hsl(var(--text-dim))]">
                   <div className="w-16 h-16 rounded-full border border-white/5 flex items-center justify-center mb-2">
@@ -181,9 +167,9 @@ export default function ThumbnailGen() {
 
               {result && !loading && (
                 <div className="absolute inset-x-0 bottom-0 p-6 bg-gradient-to-t from-black/90 to-transparent">
-                  <a href={result} download="unicfilm-thumbnail.png" className="w-full py-3.5 rounded-xl bg-orange text-white text-xs font-bold tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-orange/30 transition-transform hover:scale-105">
-                    <Download className="w-4 h-4" /> COMPRAR E BAIXAR
-                  </a>
+                  <button onClick={() => downloadOriginalMedia(result, "unicfilm-thumbnail.png")} className="w-full py-3.5 rounded-xl bg-orange text-white text-xs font-bold tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-orange/30 transition-transform hover:scale-105">
+                    <Download className="w-4 h-4" /> BAIXAR
+                  </button>
                 </div>
               )}
             </div>

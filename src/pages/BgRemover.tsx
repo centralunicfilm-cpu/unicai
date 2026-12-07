@@ -1,18 +1,43 @@
 import { useState, useRef } from "react";
-import { Scissors, Upload, Download, ImageIcon, Info } from "lucide-react";
+import { Scissors, Upload, Download, ImageIcon, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import ToolPageLayout from "@/components/ToolPageLayout";
+import UnicCodeGate from "@/components/UnicCodeGate";
+import { downloadOriginalMedia } from "@/lib/sharedMedia";
+import { removeBackground } from "@/lib/unicAI";
 
 export default function BgRemover() {
   const [preview, setPreview] = useState<string | null>(null);
   const [fileName, setFileName] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = (file: File) => {
-    if (!file.type.startsWith("image/")) return;
+    if (loading) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      toast.error("Use uma imagem PNG, JPG ou WEBP.");
+      return;
+    }
+    setResult(null);
     setFileName(file.name);
     const reader = new FileReader();
     reader.onload = (e) => setPreview(e.target?.result as string);
     reader.readAsDataURL(file);
+  };
+
+  const handleRemove = async () => {
+    if (!preview || loading) return;
+    setLoading(true);
+    setResult(null);
+    try {
+      setResult(await removeBackground(preview));
+      toast.success("Fundo removido!");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível remover o fundo.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -47,7 +72,7 @@ export default function BgRemover() {
                 <p className="text-sm text-[hsl(var(--text-primary))] font-medium">Arraste sua imagem aqui</p>
                 <p className="text-xs text-[hsl(var(--text-dim))] mt-1">ou clique para selecionar • PNG, JPG, WEBP</p>
               </div>
-              <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
+              <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
             </div>
           </div>
 
@@ -61,12 +86,15 @@ export default function BgRemover() {
             </div>
           )}
 
+          <UnicCodeGate />
+
           <button
-            disabled={!preview}
+            onClick={handleRemove}
+            disabled={!preview || loading}
             className="w-full py-4 rounded-xl font-display text-xl tracking-widest text-[hsl(var(--primary-foreground))] bg-orange btn-glow flex items-center justify-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Scissors className="w-5 h-5" />
-            REMOVER FUNDO
+            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Scissors className="w-5 h-5" />}
+            {loading ? "REMOVENDO..." : "REMOVER FUNDO"}
           </button>
         </div>
 
@@ -74,7 +102,7 @@ export default function BgRemover() {
         <div className="space-y-4">
           <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-2 uppercase">Resultado</label>
           <div
-            className="bg-[hsl(var(--surface))] border border-[hsl(var(--border))] rounded-xl aspect-video flex items-center justify-center"
+            className="bg-[hsl(var(--surface))] border border-[hsl(var(--border))] rounded-xl aspect-video flex items-center justify-center overflow-hidden"
             style={{
               backgroundImage: preview
                 ? "repeating-conic-gradient(hsl(0 0% 10%) 0% 25%, hsl(0 0% 14%) 0% 50%)"
@@ -82,24 +110,21 @@ export default function BgRemover() {
               backgroundSize: "20px 20px",
             }}
           >
-            <div className="flex flex-col items-center gap-3 text-[hsl(var(--text-dim))]">
-              <ImageIcon className="w-12 h-12 opacity-20" />
-              <p className="text-sm">Imagem sem fundo aparecerá aqui</p>
-            </div>
+            {result ? (
+              <img src={result} alt="Imagem sem fundo" className="max-w-full max-h-full object-contain" />
+            ) : (
+              <div className="flex flex-col items-center gap-3 text-[hsl(var(--text-dim))]">
+                {loading ? <Loader2 className="w-12 h-12 animate-spin text-orange" /> : <ImageIcon className="w-12 h-12 opacity-20" />}
+                <p className="text-sm">{loading ? "Removendo o fundo..." : "Imagem sem fundo aparecerá aqui"}</p>
+              </div>
+            )}
           </div>
 
-          {/* Info */}
-          <div className="bg-[hsl(var(--orange)/0.06)] border border-[hsl(var(--orange)/0.2)] rounded-xl px-5 py-4 space-y-2">
-            <div className="flex items-center gap-2 text-orange">
-              <Info className="w-4 h-4" />
-              <span className="text-xs font-semibold tracking-wider uppercase">APIs Recomendadas</span>
-            </div>
-            <p className="text-xs text-[hsl(var(--text-secondary))] leading-relaxed">
-              Integre com <strong className="text-[hsl(var(--text-primary))]">Remove.bg API</strong>, <strong className="text-[hsl(var(--text-primary))]">Clipdrop</strong> ou <strong className="text-[hsl(var(--text-primary))]">Photoroom</strong> para ativar a remoção de fundo profissional.
-            </p>
-          </div>
-
-          <button disabled className="w-full py-3 rounded-xl border border-[hsl(var(--orange)/0.3)] text-[hsl(var(--text-dim))] text-sm font-semibold tracking-wider flex items-center justify-center gap-2 opacity-40 cursor-not-allowed">
+          <button
+            onClick={() => result && downloadOriginalMedia(result, "unicfilm-sem-fundo.png")}
+            disabled={!result}
+            className="w-full py-3 rounded-xl border border-[hsl(var(--orange)/0.3)] text-orange text-sm font-semibold tracking-wider flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
             <Download className="w-4 h-4" />BAIXAR SEM FUNDO
           </button>
         </div>

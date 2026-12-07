@@ -88,6 +88,7 @@ function AppRoutes() {
           <Route path="/youtube-downloader" element={<YoutubeDownloader />} />
           <Route path="/transcription" element={<Transcription />} />
           <Route path="/narration" element={<Narration />} />
+          <Route path="/bg-remover" element={<BgRemover />} />
           <Route path="/audio-cleaner" element={<AudioCleaner />} />
           <Route path="/my-space" element={<MySpace />} />
           <Route path="/history" element={<MySpace />} />

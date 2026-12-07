@@ -17,7 +17,9 @@ import {
     Zap,
     Download,
     Wifi,
-    Clapperboard
+    Clapperboard,
+    Scissors,
+    Music
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -42,7 +44,9 @@ const studioItems = [
     { title: "Gerar Vídeo", href: "/video-gen", icon: Video, description: "Crie vídeos cinematográficos com IA" },
     { title: "Gerar Imagem", href: "/image-gen", icon: ImageIcon, description: "Gere imagens realistas e arte digital" },
     { title: "Gerar Thumbnail", href: "/thumbnail-gen", icon: Paintbrush, description: "Crie capas de alta performance" },
-    { title: "Narração IA", href: "/narration", icon: Mic, description: "Vozes realistas com ElevenLabs" },
+    { title: "Remover Fundo", href: "/bg-remover", icon: Scissors, description: "Recorte imagens com fundo transparente" },
+    { title: "Limpeza de Áudio", href: "/audio-cleaner", icon: Music, description: "Separe a voz da música" },
+    { title: "Narração IA", href: "/narration", icon: Mic, description: "Clone uma voz ou use a ElevenLabs" },
     { title: "Transcrição", href: "/transcription", icon: FileText, description: "Transforme áudio em texto" },
     { title: "Downloader", href: "/youtube-downloader", icon: Download, description: "Baixe vídeos de múltiplas plataformas" },
 ];

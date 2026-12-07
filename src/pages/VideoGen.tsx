@@ -46,7 +46,7 @@ export default function VideoGen() {
   const [fullscreenUrl, setFullscreenUrl] = useState<string | null>(null);
   const [fsGalIndex, setFsGalIndex] = useState<number | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [engine, setEngine] = useState("LTX 2.3");
+  const [engine, setEngine] = useState("H3 Fast Texto");
   const [engineFamily, setEngineFamily] = useState("UNIC AI");
   const [style, setStyle] = useState("Cinematográfico");
   const [duration, setDuration] = useState(5);
@@ -122,7 +122,7 @@ export default function VideoGen() {
         prompt, engine, duration, referenceImage,
       };
       const { videoUrl } = unicModel
-        ? await generateUnicVideo({ ...payload, style, ratio })
+        ? await generateUnicVideo({ ...payload, startFrame, style, ratio })
         : getRunwareKey()
         ? await generateVideoDirect(payload)
         : await generateVideoViaCloud(payload);

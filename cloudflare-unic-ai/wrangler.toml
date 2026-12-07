@@ -8,10 +8,12 @@ workers_dev = true
 MAX_SIMULTANEAS = "2"   # baixo de propósito: a conta ModelsLab é dividida com outros apps
 IMAGENS_DIA = "400"     # equipe toda
 VIDEOS_DIA = "80"       # equipe toda
+AUDIOS_DIA = "200"      # equipe toda; transcrições têm contagem própria, com o mesmo limite
 
-[[kv_namespaces]]
-binding = "REFS"
-id = "34217d17c52e484ba9dbec7a9c4b57ef"
+# Arquivos enviados pela equipe; apagados em 1 dia (regra do bucket).
+[[r2_buckets]]
+binding = "ARQUIVOS"
+bucket_name = "unic-ai-arquivos"
 
 [durable_objects]
 bindings = [{ name = "CONTROLE", class_name = "Controle" }]

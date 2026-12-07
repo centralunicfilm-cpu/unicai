@@ -10,19 +10,24 @@ const CORS = {
 };
 const json = (obj, status = 200) => Response.json(obj, { status, headers: { ...CORS, "Cache-Control": "no-store" } });
 
-// Lista fechada: o que não está aqui não é gerado.
+// Lista fechada: o que não está aqui não é gerado. "tipo" define o limite diário.
 const MODELOS = {
-  "flux-3-klein": { tipo: "imagem", familia: "flux" },
-  "flux-2-dev": { tipo: "imagem", familia: "flux" },
-  "flux-klein": { tipo: "imagem", familia: "flux" },
-  "z-image-turbo": { tipo: "imagem", familia: "flux" },
-  "qwen-edit-2.1": { tipo: "imagem", familia: "qwen" },
-  "ltx-2.3": { tipo: "video" },
-  "wan2.2": { tipo: "video" },
+  "flux-3-klein": { tipo: "imagem", montar: imagem },
+  "flux-2-dev": { tipo: "imagem", montar: imagem },
+  "z-image-turbo": { tipo: "imagem", montar: imagem },
+  "background-remover-1": { tipo: "imagem", semPrompt: true, montar: removerFundo },
+  "h3-minimax-t2v-fast": { tipo: "video", montar: h3Texto },
+  "h3-minimax-ref-to-video-fast": { tipo: "video", montar: h3Referencias },
+  "ltx-2.3": { tipo: "video", montar: ltx },
+  "drama-3": { tipo: "audio", montar: narracao },
+  "vocal_isolator": { tipo: "audio", semPrompt: true, montar: separarVoz },
+  "speech-to-text": { tipo: "texto", semPrompt: true, montar: transcrever },
 };
+const IDIOMAS = ["pt", "en", "es", "fr"];
 const PROPORCOES = ["1:1", "16:9", "9:16", "4:3", "3:4"];
 const REF_MAX = 8 * 1024 * 1024;
 const CORPO_MAX = 45 * 1024 * 1024;
+const ARQUIVO_MAX = 95 * 1024 * 1024;
 const HORA = 3600e3;
 
 const numero = (v, padrao) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Number(v) : padrao);
@@ -42,39 +47,69 @@ function dimensoes(proporcao) {
   return r >= 1 ? { width: 1024, height: menor(1024 / r) } : { width: menor(1024 * r), height: 1024 };
 }
 
-// Mesmas rotas e parâmetros já usados com sucesso nos outros apps.
-function montarPedido(modelo, { prompt, proporcao, duracao }, refs) {
-  const m = MODELOS[modelo];
-  const corpo = { model_id: modelo, prompt };
-  if (m.tipo === "imagem") {
-    Object.assign(corpo, m.familia === "qwen" ? { num_inference_steps: 30 } : { samples: 1, enhance_prompt: false });
-    if (refs.length) {
-      corpo.init_image = refs;
-      if (m.familia === "flux") Object.assign(corpo, { strength: 0.8 }, dimensoes(proporcao));
-      return { rota: "images/img2img", corpo };
-    }
-    return { rota: "images/text2img", corpo: Object.assign(corpo, dimensoes(proporcao)) };
-  }
-  if (modelo === "wan2.2") {
-    if (!refs.length) throw new Falha("O Wan 2.2 anima uma foto: adicione a imagem de referência.");
-    return {
-      rota: "video/img2video_ultra",
-      corpo: {
-        ...corpo,
-        init_image: refs[0],
-        resolution: "480",
-        output_type: "mp4",
-        fps: 16,
-        num_frames: Math.max(82, Math.min(122, limitar(duracao, 5, 7) * 16 + 1)),
-        negative_prompt: "blurry, low quality, distorted, deformed, extra limbs, bad anatomy, glitch, flicker, watermark, text, logo",
-      },
-    };
-  }
-  if (refs.length) throw new Falha("O LTX 2.3 gera só a partir de texto. Para animar uma foto, use o Wan 2.2.");
+// ---------- Pedidos por modelo (d = dados validados, refs = URLs das imagens) ----------
+function imagem(modelo, d, refs) {
+  const corpo = { model_id: modelo, prompt: d.prompt, samples: 1, enhance_prompt: false, ...dimensoes(d.proporcao) };
+  return refs.length
+    ? { rota: "images/img2img", corpo: { ...corpo, init_image: refs, strength: 0.8 } }
+    : { rota: "images/text2img", corpo };
+}
+
+function removerFundo(modelo, d, refs) {
+  if (refs.length !== 1) throw new Falha("Envie uma imagem para remover o fundo.");
+  return { rota: "image_editing/removebg_mask", corpo: { model_id: modelo, image: refs[0], only_mask: false, inverse_mask: false, base64: "no" } };
+}
+
+// Sem isto o H3 costuma inventar narração quando o prompt não pede fala.
+const PEDE_FALA = /["“”«»]|(^|[^\p{L}])(diz|dizem|dizendo|fala|falam|falando|conversa|canta|cantando|grita|sussurra|narra|narrador|narração|locução|locutor|diálogo|says?|speak|speaks|speaking|talk|talks|talking|sing|sings|singing|narrator|narration|dialogue|voice.?over)(?=$|[^\p{L}])/iu;
+const SEM_FALA = " Audio: only natural ambient sound and sound effects of the scene. No narrator, no voice-over, no speech, no dialogue, no singing.";
+const PRIMEIRO_QUADRO = "Use Image 1 as the exact first frame of the video: same composition, framing, subject and colors. ";
+const promptH3 = (p) => (PEDE_FALA.test(p) ? p : p + SEM_FALA);
+
+function h3Texto(modelo, d, refs) {
+  if (refs.length) throw new Falha("O H3 Fast Texto não usa imagens. Escolha o H3 Fast Referências.");
+  return { rota: "video/text2video", corpo: { model_id: modelo, prompt: promptH3(d.prompt), duration: limitar(d.duracao, 5, 15), resolution: "768p" } };
+}
+
+function h3Referencias(modelo, d, refs) {
+  if (!refs.length) throw new Falha("Adicione uma imagem de Referência ou um Frame Inicial.");
+  return {
+    rota: "video/img2video",
+    corpo: {
+      model_id: modelo,
+      prompt: (d.primeiroQuadro ? PRIMEIRO_QUADRO : "") + promptH3(d.prompt),
+      duration: limitar(d.duracao, 5, 15),
+      resolution: "768p",
+      init_image: refs,
+      init_video: [],
+      init_audio: [],
+    },
+  };
+}
+
+function ltx(modelo, d, refs) {
+  if (refs.length) throw new Falha("O LTX 2.3 gera só a partir de texto. Para usar imagens, escolha o H3 Fast Referências.");
   return {
     rota: "video/text2video_ultra",
-    corpo: { ...corpo, resolution: ["16:9", "9:16", "1:1"].includes(proporcao) ? proporcao : "16:9", duration: limitar(duracao, 5, 12) },
+    corpo: { model_id: modelo, prompt: d.prompt, resolution: ["16:9", "9:16", "1:1"].includes(d.proporcao) ? d.proporcao : "16:9", duration: limitar(d.duracao, 5, 12) },
   };
+}
+
+// Drama 3: lê o texto com a voz da amostra enviada.
+function narracao(modelo, d) {
+  if (d.prompt.length > 700) throw new Falha("O texto da narração pode ter até 700 caracteres.");
+  if (!/\.audio$/.test(d.arquivo || "")) throw new Falha("Envie um áudio de 4 a 30 segundos com a voz.");
+  return { rota: "voice/text_to_audio", corpo: { model_id: modelo, prompt: d.prompt, init_audio: d.arquivo, language: "brazilian portuguese", max_new_tokens: 2028 } };
+}
+
+function separarVoz(modelo, d) {
+  if (!d.arquivo) throw new Falha("Envie um arquivo de áudio ou vídeo.");
+  return { rota: "voice/vocal_isolator", corpo: { model_id: modelo, [/\.video$/.test(d.arquivo) ? "init_video" : "init_audio"]: d.arquivo } };
+}
+
+function transcrever(modelo, d) {
+  if (!d.arquivo) throw new Falha("Envie um arquivo de áudio.");
+  return { rota: "voice/speech_to_text", corpo: { model_id: modelo, init_audio: d.arquivo, language: IDIOMAS.includes(d.idioma) ? d.idioma : "pt", timestamp_level: null } };
 }
 
 // ---------- ModelsLab ----------
@@ -95,7 +130,7 @@ async function postML(env, url, corpo = {}) {
 }
 
 // A chave vai no corpo da consulta, então só consultamos a própria ModelsLab.
-function urlConsulta(env, dados, tipo) {
+function urlConsulta(env, dados, rota) {
   try {
     const u = new URL(dados.fetch_result);
     const oficial = u.protocol === "https:" && !u.port && (u.hostname === "modelslab.com" || u.hostname.endsWith(".modelslab.com"));
@@ -103,14 +138,20 @@ function urlConsulta(env, dados, tipo) {
   } catch {
     /* tenta pelo id */
   }
-  return /^\d+$/.test(String(dados.id ?? "")) ? `${baseML(env)}${tipo === "video" ? "video" : "images"}/fetch/${dados.id}` : null;
+  return /^\d+$/.test(String(dados.id ?? "")) ? `${baseML(env)}${rota.split("/")[0]}/fetch/${dados.id}` : null;
 }
 
 function interpretar(dados) {
   const status = String(dados.status || "").toLowerCase();
   if (status === "success") {
-    const url = [dados.output, dados.proxy_links, dados.future_links].flat().find((u) => typeof u === "string" && /^https?:\/\//.test(u));
-    if (url) return { estado: "pronto", url };
+    // A separação de voz devolve mais de um arquivo: guardamos todos, um por linha.
+    for (const lista of [dados.output, dados.proxy_links, dados.future_links]) {
+      const urls = [lista].flat().filter((u) => typeof u === "string" && /^https?:\/\/\S+$/.test(u));
+      if (urls.length) return { estado: "pronto", url: urls.join("\n") };
+    }
+    const texto = [dados.output].flat().map((t) => (typeof t === "string" ? t : t?.text || "")).join("\n").trim();
+    if (texto) return { estado: "pronto", url: `texto:${texto}` };
+    // "success" sem arquivo: o resultado ainda está sendo salvo; seguimos consultando.
   }
   if (status === "error" || status === "failed") {
     const bruto = dados.message || dados.messege || dados.error || "sem detalhes";
@@ -161,7 +202,7 @@ export class Controle extends DurableObject {
     );
     const inicioDia = Math.floor((agora - 3 * HORA) / (24 * HORA)) * 24 * HORA + 3 * HORA; // meia-noite de Brasília
     const usados = this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE pessoa = ? AND tipo = ? AND estado <> 'falhou' AND criado >= ?", pessoa, tipo, inicioDia).one().n;
-    const limite = tipo === "video" ? numero(this.env.VIDEOS_DIA, 20) : numero(this.env.IMAGENS_DIA, 100);
+    const limite = { video: numero(this.env.VIDEOS_DIA, 80), imagem: numero(this.env.IMAGENS_DIA, 400) }[tipo] ?? numero(this.env.AUDIOS_DIA, 200);
     if (usados >= limite) return { limite };
     if (this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE estado = 'gerando'").one().n >= numero(this.env.MAX_SIMULTANEAS, 2)) return { cheio: true };
     const id = crypto.randomUUID();
@@ -208,7 +249,7 @@ async function autenticar(request, env, controle) {
   return "equipe";
 }
 
-// ---------- Imagens de referência (a ModelsLab precisa de uma URL) ----------
+// ---------- Arquivos enviados (a ModelsLab precisa de uma URL). O R2 apaga tudo em 1 dia. ----------
 async function prepararRef(valor, env, origem) {
   if (typeof valor !== "string") throw new Falha("Imagem de referência inválida.");
   if (/^https:\/\//.test(valor)) return valor;
@@ -223,16 +264,44 @@ async function prepararRef(valor, env, origem) {
     throw new Falha("Imagem de referência inválida.");
   }
   const chave = `${crypto.randomUUID()}.${m[1].split("/")[1].replace("jpeg", "jpg")}`;
-  await env.REFS.put(chave, bytes, { expirationTtl: 7200, metadata: { mime: m[1] } });
+  await env.ARQUIVOS.put(chave, bytes, { httpMetadata: { contentType: m[1] } });
   return `${origem}/ref/${chave}`;
 }
 
-const paraSite = (job, origem) => ({
-  id: job.id,
-  estado: job.estado,
-  ...(job.estado === "pronto" ? { url: `${origem}/media/${job.id}` } : {}),
-  ...(job.erro ? { error: job.erro } : {}),
-});
+async function receberArquivo(request, env, origem) {
+  const tipo = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  const familia = /^(audio|video)\/[\w.+-]+$/.exec(tipo)?.[1];
+  if (!familia) throw new Falha("Envie um arquivo de áudio ou vídeo.");
+  const tamanho = Number(request.headers.get("Content-Length") || 0);
+  if (!tamanho || !request.body) throw new Falha("Arquivo vazio.");
+  if (tamanho > ARQUIVO_MAX) throw new Falha("O arquivo pode ter até 95 MB.", 413);
+  const chave = `${crypto.randomUUID()}.${familia}`;
+  await env.ARQUIVOS.put(chave, request.body, { httpMetadata: { contentType: tipo } });
+  return { arquivo: `${origem}/ref/${chave}` };
+}
+
+async function servirArquivo(request, env, chave) {
+  const obj = await env.ARQUIVOS.get(chave, { range: request.headers });
+  if (!obj) return new Response("404", { status: 404 });
+  const headers = new Headers({ "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes" });
+  const parcial = request.headers.has("Range") && obj.range;
+  const inicio = parcial ? (obj.range.offset ?? obj.size - obj.range.suffix) : 0;
+  const tamanho = parcial ? (obj.range.length ?? obj.size - inicio) : obj.size;
+  headers.set("Content-Length", String(tamanho));
+  if (parcial) headers.set("Content-Range", `bytes ${inicio}-${inicio + tamanho - 1}/${obj.size}`);
+  return new Response(request.method === "HEAD" ? null : obj.body, { status: parcial ? 206 : 200, headers });
+}
+
+const rotulo = (url) =>
+  /instrumental|no.?vocals?|accompan|background|music/i.test(url) ? "Instrumental" : /vocal|voice/i.test(url) ? "Voz" : null;
+
+function paraSite(job, origem) {
+  const base = { id: job.id, estado: job.estado, ...(job.erro ? { error: job.erro } : {}) };
+  if (job.estado !== "pronto") return base;
+  const itens = job.url.startsWith("texto:") ? [""] : job.url.split("\n");
+  const arquivos = itens.map((u, i) => ({ url: `${origem}/media/${job.id}${i ? `/${i}` : ""}`, nome: rotulo(u.split("/").pop()) }));
+  return { ...base, url: arquivos[0].url, arquivos };
+}
 
 async function gerar(request, env, controle, pessoa, origem) {
   if (Number(request.headers.get("Content-Length") || 0) > CORPO_MAX) throw new Falha("Pedido grande demais.", 413);
@@ -240,12 +309,20 @@ async function gerar(request, env, controle, pessoa, origem) {
   if (!b || typeof b !== "object") throw new Falha("Requisição inválida.");
   if (typeof b.modelo !== "string" || !Object.hasOwn(MODELOS, b.modelo)) throw new Falha("Modelo não permitido.");
   const prompt = String(b.prompt || "").trim().slice(0, 4000);
-  if (!prompt) throw new Falha("Prompt obrigatório.");
+  const modelo = MODELOS[b.modelo];
+  if (!prompt && !modelo.semPrompt) throw new Falha("Prompt obrigatório.");
   const entradas = Array.isArray(b.referencias) ? b.referencias.filter(Boolean) : [];
   if (entradas.length > 4) throw new Falha("Use até 4 imagens de referência neste modelo.");
-  const dados = { prompt, proporcao: PROPORCOES.includes(b.proporcao) ? b.proporcao : "16:9", duracao: b.duracao };
-  montarPedido(b.modelo, dados, entradas); // valida antes de ocupar vaga
-  const { tipo } = MODELOS[b.modelo];
+  const dados = {
+    prompt,
+    proporcao: PROPORCOES.includes(b.proporcao) ? b.proporcao : "16:9",
+    duracao: b.duracao,
+    primeiroQuadro: b.primeiroQuadro === true,
+    idioma: b.idioma,
+    arquivo: typeof b.arquivo === "string" && b.arquivo.startsWith(`${origem}/ref/`) ? b.arquivo : null, // só o que foi enviado aqui
+  };
+  modelo.montar(b.modelo, dados, entradas); // valida antes de ocupar vaga
+  const { tipo } = modelo;
 
   let vaga = await controle.reservar(pessoa, tipo);
   if (vaga.cheio) {
@@ -253,12 +330,12 @@ async function gerar(request, env, controle, pessoa, origem) {
     await Promise.all((await controle.emAndamento()).map((j) => atualizar(env, controle, j)));
     vaga = await controle.reservar(pessoa, tipo);
   }
-  if (vaga.limite !== undefined) throw new Falha(`A equipe chegou ao limite de ${vaga.limite} ${tipo === "video" ? "vídeos" : "imagens"} por dia.`, 429);
+  if (vaga.limite !== undefined) throw new Falha(`A equipe chegou ao limite de ${vaga.limite} ${{ video: "vídeos", imagem: "imagens", audio: "áudios", texto: "transcrições" }[tipo]} por dia.`, 429);
   if (vaga.cheio) throw new Falha("A equipe já está gerando no máximo agora. Tente em alguns segundos.", 429);
 
   try {
     const refs = await Promise.all(entradas.map((r) => prepararRef(r, env, origem)));
-    const { rota, corpo } = montarPedido(b.modelo, dados, refs);
+    const { rota, corpo } = modelo.montar(b.modelo, dados, refs);
     const resposta = await postML(env, baseML(env) + rota, corpo);
     const r = interpretar(resposta);
     if (r.estado === "pronto") return paraSite(await controle.concluir(vaga.id, "pronto", r.url, null), origem);
@@ -266,7 +343,7 @@ async function gerar(request, env, controle, pessoa, origem) {
       console.error("ModelsLab:", r.motivo);
       throw r.temporario ? new Falha("A ModelsLab está ocupada. Tente em alguns segundos.", 503) : new Falha(mensagemPublica(r.motivo), 502);
     }
-    const consulta = urlConsulta(env, resposta, tipo);
+    const consulta = urlConsulta(env, resposta, rota);
     if (!consulta) throw new Falha("A ModelsLab não devolveu o acompanhamento. Tente de novo.", 502);
     return paraSite(await controle.acompanhar(vaga.id, consulta), origem);
   } catch (e) {
@@ -276,15 +353,21 @@ async function gerar(request, env, controle, pessoa, origem) {
 }
 
 // Repassa o arquivo com CORS, para o site conseguir salvar e baixar.
-async function midia(request, controle, id) {
+async function midia(request, controle, caminho) {
+  const [id, n = "0"] = caminho.split("/");
   const job = await controle.ler(id);
-  if (!job || !job.url) return new Response("404", { status: 404, headers: CORS });
+  if (job?.url?.startsWith("texto:")) {
+    return new Response(job.url.slice(6), { headers: { ...CORS, "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" } });
+  }
+  const url = job?.url?.split("\n")[Number(n)];
+  if (!url) return new Response("404", { status: 404, headers: CORS });
   const range = request.headers.get("Range");
-  const r = await fetch(job.url, { method: request.method, headers: range ? { Range: range } : {} });
+  const r = await fetch(url, { method: request.method, headers: range ? { Range: range } : {} });
   const headers = new Headers(CORS);
   for (const h of ["Content-Length", "Content-Range", "Accept-Ranges"]) if (r.headers.get(h)) headers.set(h, r.headers.get(h));
   const mime = r.headers.get("Content-Type") || "";
-  headers.set("Content-Type", /^(image\/(png|jpeg|webp)|video\/)/.test(mime) ? mime : job.tipo === "video" ? "video/mp4" : "image/png");
+  const padrao = { video: "video/mp4", audio: "audio/mpeg", texto: "text/plain; charset=utf-8" }[job.tipo] || "image/png";
+  headers.set("Content-Type", job.tipo !== "texto" && /^(image\/(png|jpeg|webp)|video\/|audio\/)/.test(mime) ? mime : padrao);
   headers.set("X-Content-Type-Options", "nosniff");
   return new Response(r.body, { status: r.status, headers });
 }
@@ -298,13 +381,12 @@ export default {
     try {
       if (pathname === "/" && leitura) return json({ ok: true, service: "UNIC AI" });
       if (pathname.startsWith("/media/") && leitura) return await midia(request, controle, pathname.slice(7));
-      if (pathname.startsWith("/ref/") && leitura) {
-        const { value, metadata } = await env.REFS.getWithMetadata(pathname.slice(5), "arrayBuffer");
-        return value
-          ? new Response(value, { headers: { "Content-Type": metadata.mime, "X-Content-Type-Options": "nosniff" } })
-          : new Response("404", { status: 404 });
-      }
+      if (pathname.startsWith("/ref/") && leitura) return await servirArquivo(request, env, pathname.slice(5));
       if (pathname === "/entrar" && request.method === "POST") return json({ nome: await autenticar(request, env, controle) });
+      if (pathname === "/enviar" && request.method === "POST") {
+        await autenticar(request, env, controle);
+        return json(await receberArquivo(request, env, origin));
+      }
       if (pathname === "/gerar" && request.method === "POST") {
         const pessoa = await autenticar(request, env, controle);
         return json(await gerar(request, env, controle, pessoa, origin));

@@ -15,4 +15,4 @@ rode o comando de novo: a senha antiga para de funcionar para todos.
 
 ## Limites
 
-Em `wrangler.toml`: `MAX_SIMULTANEAS`, `IMAGENS_DIA` e `VIDEOS_DIA`, somando a equipe toda. Depois de mudar: `npx wrangler deploy`.
+Em `wrangler.toml`: `MAX_SIMULTANEAS`, `IMAGENS_DIA`, `VIDEOS_DIA` e `AUDIOS_DIA`, somando a equipe toda. Depois de mudar: `npx wrangler deploy`.

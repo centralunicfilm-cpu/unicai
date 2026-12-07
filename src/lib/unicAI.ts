@@ -9,14 +9,13 @@ const CHANGED = "unicfilm:unicai";
 export const UNIC_IMAGE_MODELS: Record<string, string> = {
   "FLUX 3 Klein": "flux-3-klein",
   "FLUX 2 Dev": "flux-2-dev",
-  "FLUX Klein 9B": "flux-klein",
   "Z-Image Turbo": "z-image-turbo",
-  "Qwen Edit 2.1": "qwen-edit-2.1",
 };
 
-export const UNIC_VIDEO_MODELS: Record<string, { id: string; min: number; max: number; hint: string }> = {
-  "LTX 2.3": { id: "ltx-2.3", min: 5, max: 12, hint: "Texto para vídeo, com som. Proporções 16:9, 9:16 e 1:1." },
-  "Wan 2.2": { id: "wan2.2", min: 5, max: 7, hint: "Anima a imagem de Referência, sem som. A proporção segue a foto." },
+export const UNIC_VIDEO_MODELS: Record<string, { id: string; min: number; max: number; images?: boolean; hint: string }> = {
+  "H3 Fast Texto": { id: "h3-minimax-t2v-fast", min: 5, max: 15, hint: "MiniMax H3 Fast: texto para vídeo em 768p, com som. Sempre em 16:9." },
+  "H3 Fast Referências": { id: "h3-minimax-ref-to-video-fast", min: 5, max: 15, images: true, hint: "MiniMax H3 Fast: use Referência, Frame Inicial ou os dois. A proporção segue a primeira imagem. O Frame Final não é usado." },
+  "LTX 2.3": { id: "ltx-2.3", min: 5, max: 12, hint: "Texto para vídeo, com som, em 16:9, 9:16 ou 1:1." },
 };
 
 export function unicCode(): string {
@@ -48,13 +47,13 @@ class UnicError extends Error {
   }
 }
 
-async function call(path: string, code: string, body?: unknown) {
+async function call(path: string, code: string, body?: unknown, contentType = "application/json") {
   let resp: Response;
   try {
     resp = await fetch(`${BASE}${path}`, {
       method: body === undefined ? "GET" : "POST",
-      headers: { Authorization: `Bearer ${encodeURIComponent(code)}`, "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { Authorization: `Bearer ${encodeURIComponent(code)}`, "Content-Type": contentType },
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
     throw new UnicError("Sem conexão com a UNIC AI. Confira a internet.", 0);
@@ -64,16 +63,30 @@ async function call(path: string, code: string, body?: unknown) {
   return data;
 }
 
+const MAX_FILE = 95 * 1024 * 1024;
+
+async function upload(file: Blob, code: string): Promise<string> {
+  if (file.size > MAX_FILE) throw new Error("O arquivo pode ter até 95 MB.");
+  const { arquivo } = await call("/enviar", code, file, file.type || "application/octet-stream");
+  return arquivo;
+}
+
 export async function unicLogin(code: string): Promise<void> {
   await call("/entrar", code, {});
   setUnicCode(code);
 }
 
-async function generate(body: Record<string, unknown>): Promise<string> {
+export interface UnicFile {
+  url: string;
+  nome: string | null;
+}
+
+async function run(body: Record<string, unknown>, file?: Blob): Promise<UnicFile[]> {
   const code = unicCode();
   if (!code) throw new Error("Digite a senha da equipe da UNIC AI para gerar.");
   try {
-    let job = await call("/gerar", code, body);
+    const arquivo = file ? await upload(file, code) : undefined;
+    let job = await call("/gerar", code, { ...body, arquivo });
     const deadline = Date.now() + 30 * 60 * 1000;
     while (job.estado === "gerando") {
       if (Date.now() > deadline) throw new Error("A geração demorou demais. Tente de novo.");
@@ -86,7 +99,7 @@ async function generate(body: Record<string, unknown>): Promise<string> {
       }
     }
     if (job.estado !== "pronto" || !job.url) throw new Error(job.error || "A IA não conseguiu gerar.");
-    return job.url;
+    return job.arquivos?.length ? job.arquivos : [{ url: job.url, nome: null }];
   } catch (e) {
     if (e instanceof UnicError && e.status === 401) {
       setUnicCode("");
@@ -105,7 +118,7 @@ export async function generateUnicImage(args: {
 }): Promise<{ imageUrl: string }> {
   // Com referência o texto é uma instrução de edição: o estilo atrapalharia.
   const prompt = args.referenceImages.length ? args.prompt : `${args.prompt}. Estilo visual: ${args.style}.`;
-  const imageUrl = await generate({
+  const [{ url: imageUrl }] = await run({
     modelo: UNIC_IMAGE_MODELS[args.engine],
     prompt,
     proporcao: args.ratio,
@@ -121,13 +134,89 @@ export async function generateUnicVideo(args: {
   engine: string;
   duration: number;
   referenceImage: string | null;
+  startFrame: string | null;
 }): Promise<{ videoUrl: string }> {
-  const videoUrl = await generate({
-    modelo: UNIC_VIDEO_MODELS[args.engine].id,
+  const model = UNIC_VIDEO_MODELS[args.engine];
+  const images = model.images ? [args.startFrame, args.referenceImage].filter(Boolean) : [];
+  const [{ url: videoUrl }] = await run({
+    modelo: model.id,
     prompt: `${args.prompt}. Estilo visual: ${args.style}.`,
     proporcao: args.ratio,
     duracao: args.duration,
-    referencias: args.referenceImage ? [args.referenceImage] : [],
+    referencias: images,
+    primeiroQuadro: !!args.startFrame,
   });
   return { videoUrl };
+}
+
+export async function removeBackground(image: string): Promise<string> {
+  const [{ url }] = await run({ modelo: "background-remover-1", referencias: [image] });
+  return url;
+}
+
+export function isolateVocals(file: File): Promise<UnicFile[]> {
+  return run({ modelo: "vocal_isolator" }, file);
+}
+
+export async function narrateWithVoice(text: string, voice: File): Promise<string> {
+  const [{ url }] = await run({ modelo: "drama-3", prompt: text }, voice);
+  return url;
+}
+
+// A transcrição aceita WAV, MP3, FLAC e OPUS. O resto (vídeo, M4A) vira WAV mono 16 kHz aqui mesmo.
+async function toSpeechAudio(file: File): Promise<Blob> {
+  if (/\.(mp3|wav|flac|opus)$/i.test(file.name) && file.type.startsWith("audio/")) return file;
+  let decoded: AudioBuffer;
+  try {
+    decoded = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer());
+  } catch {
+    throw new Error("Não consegui ler o áudio deste arquivo. Converta para MP3 ou WAV.");
+  }
+  const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * 16000)), 16000);
+  const source = offline.createBufferSource();
+  source.buffer = decoded;
+  source.connect(offline.destination);
+  source.start();
+  const samples = (await offline.startRendering()).getChannelData(0);
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (at: number, value: string) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true);
+  view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  samples.forEach((s, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true));
+  return new Blob([view], { type: "audio/wav" });
+}
+
+// O resultado pode vir como texto puro ou JSON com trechos { text }.
+export function transcriptText(raw: string): string {
+  const collect = (value: unknown): string => {
+    if (typeof value === "string") return value.trim();
+    if (Array.isArray(value)) return value.map(collect).filter(Boolean).join("\n");
+    if (value && typeof value === "object") {
+      const o = value as Record<string, unknown>;
+      return collect(o.text ?? o.transcription ?? o.output ?? o.chunks ?? o.segments ?? "");
+    }
+    return "";
+  };
+  try {
+    return collect(JSON.parse(raw)) || raw.trim();
+  } catch {
+    return raw.trim();
+  }
+}
+
+export async function transcribe(file: File, language: string): Promise<string> {
+  const [{ url }] = await run({ modelo: "speech-to-text", idioma: language }, await toSpeechAudio(file));
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error("A transcrição ficou pronta, mas não abriu. Tente de novo.");
+  return transcriptText(await resp.text());
 }

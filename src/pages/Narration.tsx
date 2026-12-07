@@ -1,11 +1,16 @@
 import { useState, useRef } from "react";
 import { Mic, Loader2, Download, Play, Pause, Wand2 } from "lucide-react";
 import ToolPageLayout from "@/components/ToolPageLayout";
+import UnicCodeGate from "@/components/UnicCodeGate";
+import { narrateWithVoice } from "@/lib/unicAI";
+import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 
+const CLONE = "unic-clone";
 const voices = [
+  { id: CLONE, name: "UNIC AI — Ler com a voz de um áudio" },
   { id: "JBFqnCBsd6RMkjVDRZzb", name: "George — Narrador Profissional" },
   { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah — Feminina Natural" },
   { id: "TX3LPaxmHKxFdv7VOQHJ", name: "Liam — Jovem Energético" },
@@ -18,6 +23,8 @@ export default function Narration() {
   const { user } = useAuth();
   const [text, setText] = useState("");
   const [voiceId, setVoiceId] = useState(voices[0].id);
+  const [voiceFile, setVoiceFile] = useState<File | null>(null);
+  const cloning = voiceId === CLONE;
   const [loading, setLoading] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -27,7 +34,13 @@ export default function Narration() {
     if (!text.trim()) return;
     setLoading(true);
     setAudioUrl(null);
+    setPlaying(false);
     try {
+      if (cloning) {
+        if (!voiceFile) throw new Error("Envie um áudio com a voz.");
+        setAudioUrl(await narrateWithVoice(text.trim(), voiceFile));
+        return;
+      }
       const resp = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/elevenlabs-tts`,
         {
@@ -69,7 +82,7 @@ export default function Narration() {
   };
 
   return (
-    <ToolPageLayout icon={Mic} title="NARRAÇÃO COM IA" subtitle="Crie narrações profissionais com vozes realistas via ElevenLabs" badge="ElevenLabs">
+    <ToolPageLayout icon={Mic} title="NARRAÇÃO COM IA" subtitle="Crie narrações profissionais com vozes realistas pela UNIC AI ou ElevenLabs" badge="IA">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 max-w-6xl">
         <div className="space-y-6 animate-fade-in-up">
           <div>
@@ -81,7 +94,7 @@ export default function Narration() {
               rows={7}
               className="w-full bg-[hsl(var(--surface))] border border-[hsl(var(--border))] rounded-xl px-4 py-3 text-sm text-[hsl(var(--text-primary))] placeholder:text-[hsl(var(--text-dim))] resize-none input-glow focus:outline-none transition-all"
             />
-            <p className="text-xs text-[hsl(var(--text-dim))] mt-1">{text.length} caracteres</p>
+            <p className="text-xs text-[hsl(var(--text-dim))] mt-1">{text.length}{cloning ? " de 700" : ""} caracteres</p>
           </div>
 
           <div>
@@ -96,9 +109,20 @@ export default function Narration() {
             </div>
           </div>
 
+          {cloning && (
+            <>
+              <label className="block rounded-xl border border-dashed border-orange/40 bg-orange/5 p-4 cursor-pointer">
+                <span className="block text-sm text-[hsl(var(--text-primary))]">{voiceFile ? voiceFile.name : "Escolher áudio com a voz"}</span>
+                <span className="block mt-1 text-xs text-[hsl(var(--text-dim))]">De 4 a 30 segundos de fala, sem música. Use só vozes com autorização.</span>
+                <input type="file" accept="audio/*" className="sr-only" onChange={(e) => setVoiceFile(e.target.files?.[0] ?? null)} />
+              </label>
+              <UnicCodeGate />
+            </>
+          )}
+
           <button
             onClick={handleGenerate}
-            disabled={loading || !text.trim()}
+            disabled={loading || !text.trim() || (cloning && (!voiceFile || text.trim().length > 700))}
             className="w-full py-4 rounded-xl font-display text-xl tracking-widest text-[hsl(var(--primary-foreground))] bg-orange btn-glow flex items-center justify-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {loading ? <><Loader2 className="w-5 h-5 animate-spin" />GERANDO ÁUDIO...</> : <><Wand2 className="w-5 h-5" />GERAR NARRAÇÃO</>}
@@ -129,9 +153,9 @@ export default function Narration() {
                   </div>
                 </div>
                 <audio ref={audioRef} src={audioUrl} onEnded={() => setPlaying(false)} />
-                <a href={audioUrl} download="narracao-unicfilm.mp3" className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[hsl(var(--background))] border border-[hsl(var(--border))] text-sm text-[hsl(var(--text-secondary))] hover:border-orange hover:text-orange transition-all btn-glow">
-                  <Download className="w-4 h-4" /> Baixar MP3
-                </a>
+                <button onClick={() => downloadOriginalMedia(audioUrl, "narracao-unicfilm.mp3")} className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[hsl(var(--background))] border border-[hsl(var(--border))] text-sm text-[hsl(var(--text-secondary))] hover:border-orange hover:text-orange transition-all btn-glow">
+                  <Download className="w-4 h-4" /> Baixar áudio
+                </button>
               </>
             )}
 
@@ -144,7 +168,7 @@ export default function Narration() {
           </div>
 
           <div className="bg-[hsl(var(--surface))] border border-[hsl(var(--border))] rounded-xl px-4 py-3">
-            <p className="text-xs text-[hsl(var(--text-dim))]">⚡ Powered by <span className="text-orange font-semibold">ElevenLabs</span> — Vozes realistas de última geração</p>
+            <p className="text-xs text-[hsl(var(--text-dim))]">⚡ Powered by <span className="text-orange font-semibold">{cloning ? "UNIC AI" : "ElevenLabs"}</span></p>
           </div>
         </div>
       </div>

@@ -1,8 +1,12 @@
 import { useState, useRef } from "react";
-import { FileText, Upload, Loader2, Copy, Info } from "lucide-react";
+import { FileText, Upload, Loader2, Copy } from "lucide-react";
+import { toast } from "sonner";
 import ToolPageLayout from "@/components/ToolPageLayout";
+import UnicCodeGate from "@/components/UnicCodeGate";
+import { transcribe } from "@/lib/unicAI";
 
-const languages = ["Português (BR)", "Inglês", "Espanhol", "Francês", "Auto-detectar"];
+const languageCodes: Record<string, string> = { "Português (BR)": "pt", "Inglês": "en", "Espanhol": "es", "Francês": "fr" };
+const languages = Object.keys(languageCodes);
 
 export default function Transcription() {
   const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -12,8 +16,25 @@ export default function Transcription() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = (file: File) => {
+    if (loading) return;
     setAudioFile(file);
     setResult("");
+  };
+
+  const handleTranscribe = async () => {
+    if (!audioFile || loading) return;
+    setLoading(true);
+    setResult("");
+    try {
+      const text = await transcribe(audioFile, languageCodes[language]);
+      if (!text) throw new Error("Nenhuma fala foi encontrada no arquivo.");
+      setResult(text);
+      toast.success("Transcrição pronta!");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível transcrever.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -38,9 +59,9 @@ export default function Transcription() {
               </div>
               <div className="text-center">
                 <p className="text-sm text-[hsl(var(--text-primary))] font-medium">
-                  {audioFile ? audioFile.name : "Arraste ou clique para selecionar"}
+                  {audioFile ? audioFile.name : "Clique para selecionar"}
                 </p>
-                <p className="text-xs text-[hsl(var(--text-dim))] mt-1">MP3, MP4, WAV, M4A, WEBM • máx. 500MB</p>
+                <p className="text-xs text-[hsl(var(--text-dim))] mt-1">MP3, MP4, WAV, M4A, WEBM • de 5 s a 1 hora, até 95 MB</p>
               </div>
               <input ref={inputRef} type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
             </div>
@@ -55,22 +76,16 @@ export default function Transcription() {
             </div>
           </div>
 
+          <UnicCodeGate />
+
           <button
+            onClick={handleTranscribe}
             disabled={!audioFile || loading}
             className="w-full py-4 rounded-xl font-display text-xl tracking-widest text-[hsl(var(--primary-foreground))] bg-orange btn-glow flex items-center justify-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {loading ? <><Loader2 className="w-5 h-5 animate-spin" />TRANSCREVENDO...</> : <><FileText className="w-5 h-5" />TRANSCREVER</>}
           </button>
 
-          <div className="bg-[hsl(var(--orange)/0.06)] border border-[hsl(var(--orange)/0.2)] rounded-xl px-5 py-4 space-y-2">
-            <div className="flex items-center gap-2 text-orange">
-              <Info className="w-4 h-4" />
-              <span className="text-xs font-semibold tracking-wider uppercase">API Recomendada</span>
-            </div>
-            <p className="text-xs text-[hsl(var(--text-secondary))] leading-relaxed">
-              Integre com <strong className="text-[hsl(var(--text-primary))]">OpenAI Whisper</strong> ou <strong className="text-[hsl(var(--text-primary))]">AssemblyAI</strong> para transcrição de alta precisão com identificação de falantes.
-            </p>
-          </div>
         </div>
 
         <div>
