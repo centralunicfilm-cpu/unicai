@@ -8,7 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import { generateVideoDirect, getRunwareKey } from "@/lib/runware";
-import { loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem } from "@/lib/history";
+import { loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem, subscribeHistory } from "@/lib/history";
 import { cloudAIReady, generateVideoViaCloud } from "@/lib/cloudAI";
 import TeamCodeGate from "@/components/TeamCodeGate";
 import { confirmAction } from "@/components/ConfirmDialog";
@@ -90,14 +90,15 @@ export default function VideoGen() {
       return;
     }
     // Histórico local neste Mac
-    const items = loadLocalHistory(user.id, "video").slice(0, 20);
-    setGeneratedVideos(items.map((item) => ({
+    const load = () => setGeneratedVideos(loadLocalHistory(user.id, "video").slice(0, 20).map((item) => ({
       id: item.id,
       url: item.url,
       prompt: item.prompt,
       engine: item.engine,
       createdAt: item.createdAt,
     })));
+    load();
+    return subscribeHistory(load);
   }, [user]);
 
   const selectEngine = (nextEngine: string) => {
@@ -141,9 +142,6 @@ export default function VideoGen() {
           createdAt: new Date().toISOString(),
         };
         saveLocalHistoryItem(user.id, item);
-        setGeneratedVideos((current) => [{
-          id: item.id, url: item.url, prompt: item.prompt, engine: item.engine, createdAt: item.createdAt,
-        }, ...current].slice(0, 20));
       }
     } catch (e: any) {
       const msg = e.message || "Erro ao gerar vídeo";

@@ -231,6 +231,20 @@ export async function transcribe(file: File, language: string): Promise<{ text: 
   return { text: await fetchTranscript(url), url };
 }
 
+export const isStoredInUnic = (url: string) => url.startsWith(`${BASE}/media/`);
+
+/** Envia o que mudou neste navegador e recebe o histórico completo da pessoa. */
+export async function exchangeHistory<T>(email: string, itens: T[], apagados: string[]): Promise<T[]> {
+  const code = unicCode();
+  try {
+    return (await call("/historico", code, { email, itens, apagados })).itens;
+  } catch (e) {
+    // Senha trocada: esquece a antiga, para não ficar repetindo a tentativa errada.
+    if (e instanceof UnicError && e.status === 401 && unicCode() === code) setUnicCode("");
+    throw e;
+  }
+}
+
 export interface UnicUsage {
   tipo: "imagem" | "video" | "audio" | "texto";
   usados: number;

@@ -35,6 +35,8 @@ const REF_MAX = 8 * 1024 * 1024;
 const CORPO_MAX = 45 * 1024 * 1024;
 const ARQUIVO_MAX = 95 * 1024 * 1024;
 const HORA = 3600e3;
+const TIPOS_HISTORICO = ["image", "video", "thumbnail", "render", "background", "narration", "audio", "transcription"];
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const numero = (v, padrao) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Number(v) : padrao);
 const limitar = (v, min, max) => Math.max(min, Math.min(max, Math.round(numero(v, min))));
@@ -248,7 +250,8 @@ export class Controle extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, pessoa TEXT, tipo TEXT, estado TEXT, consulta TEXT, url TEXT, erro TEXT, criado INTEGER);
       CREATE TABLE IF NOT EXISTS tentativas (ip TEXT PRIMARY KEY, n INTEGER, ate INTEGER);
-      CREATE TABLE IF NOT EXISTS falhas (job TEXT, etapa TEXT, quando INTEGER, modelo TEXT, motivo TEXT, segundos INTEGER, PRIMARY KEY (job, etapa));`);
+      CREATE TABLE IF NOT EXISTS falhas (job TEXT, etapa TEXT, quando INTEGER, modelo TEXT, motivo TEXT, segundos INTEGER, PRIMARY KEY (job, etapa));
+      CREATE TABLE IF NOT EXISTS historico (dono TEXT, id TEXT, tipo TEXT, url TEXT, prompt TEXT, engine TEXT, criado TEXT, apagado INTEGER DEFAULT 0, PRIMARY KEY (dono, id));`);
     const colunas = this.sql.exec("SELECT * FROM jobs LIMIT 0").columnNames;
     if (!colunas.includes("modelo")) this.sql.exec("ALTER TABLE jobs ADD COLUMN modelo TEXT");
   }
@@ -315,6 +318,19 @@ export class Controle extends DurableObject {
     const f = { codigo: id.slice(0, 8), etapa, modelo: job?.modelo || null, motivo: texto.slice(0, 500), segundos: Math.round((Date.now() - (job?.criado || Date.now())) / 1000) };
     const novo = this.sql.exec("INSERT OR IGNORE INTO falhas (job, etapa, quando, modelo, motivo, segundos) VALUES (?, ?, ?, ?, ?, ?) RETURNING job", id, etapa, Date.now(), f.modelo, f.motivo, f.segundos).toArray();
     if (novo.length) console.error(JSON.stringify({ evento: "falha", ...f }));
+  }
+  // Recebe o que é novo e o que foi apagado em um computador e devolve a lista completa.
+  // O apagado fica marcado, para outro computador não trazer o item de volta.
+  sincronizar(dono, itens, apagados) {
+    for (const i of itens) {
+      this.sql.exec("INSERT OR IGNORE INTO historico (dono, id, tipo, url, prompt, engine, criado) VALUES (?, ?, ?, ?, ?, ?, ?)", dono, i.id, i.type, i.url, i.prompt, i.engine, i.createdAt);
+    }
+    for (const id of apagados) {
+      this.sql.exec("INSERT INTO historico (dono, id, apagado) VALUES (?, ?, 1) ON CONFLICT(dono, id) DO UPDATE SET apagado = 1, url = NULL, prompt = NULL", dono, id);
+    }
+    return this.sql.exec(`SELECT id, tipo AS type, url, prompt, engine, criado AS createdAt FROM
+      (SELECT *, ROW_NUMBER() OVER (PARTITION BY tipo ORDER BY criado DESC) AS n FROM historico WHERE dono = ? AND apagado = 0)
+      WHERE n <= 200 ORDER BY criado DESC`, dono).toArray();
   }
   falhas() {
     return this.sql.exec("SELECT substr(job, 1, 8) AS codigo, etapa, quando, modelo, motivo, segundos FROM falhas ORDER BY quando DESC LIMIT 100").toArray();
@@ -478,6 +494,24 @@ async function gerar(request, env, controle, pessoa, origem) {
   }
 }
 
+// Histórico por e-mail. A senha da equipe é a proteção: os e-mails do site não são verificados.
+async function historico(request, controle, origem) {
+  if (Number(request.headers.get("Content-Length") || 0) > 1024 * 1024) throw new Falha("Pedido grande demais.", 413);
+  const b = await request.json().catch(() => null);
+  const email = String(b?.email || "").trim().toLowerCase();
+  if (!email.includes("@") || email.length > 200) throw new Falha("E-mail inválido.");
+  const texto = (v, max) => String(v || "").slice(0, max);
+  // Só arquivos guardados aqui: os outros links expiram.
+  const itens = (Array.isArray(b.itens) ? b.itens : [])
+    .slice(0, 200)
+    .filter((i) => UUID.test(i?.id) && TIPOS_HISTORICO.includes(i.type) && String(i.url).startsWith(`${origem}/media/`) && !Number.isNaN(Date.parse(i.createdAt)))
+    .map((i) => ({ id: i.id, type: i.type, url: texto(i.url, 300), prompt: texto(i.prompt, 500), engine: texto(i.engine, 80), createdAt: new Date(i.createdAt).toISOString() }));
+  const apagados = (Array.isArray(b.apagados) ? b.apagados : []).filter((id) => UUID.test(id)).slice(0, 2000);
+  // O e-mail não fica guardado, só o hash dele.
+  const dono = [...(await hash(email))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return { itens: await controle.sincronizar(dono, itens, apagados) };
+}
+
 // Entrega o arquivo guardado, com CORS, para o site conseguir salvar e baixar.
 async function midia(request, env, controle, caminho) {
   const [, id, n = "0"] = /^([\w-]+)(?:\/(\d+))?$/.exec(caminho) || [];
@@ -518,6 +552,10 @@ export default {
       if (pathname === "/gerar" && request.method === "POST") {
         const pessoa = await autenticar(request, env, controle);
         return json(await gerar(request, env, controle, pessoa, origin));
+      }
+      if (pathname === "/historico" && request.method === "POST") {
+        await autenticar(request, env, controle);
+        return json(await historico(request, controle, origin));
       }
       if (pathname === "/uso" && request.method === "GET") {
         return json({ uso: await controle.uso(await autenticar(request, env, controle)) });

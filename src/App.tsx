@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -9,6 +9,7 @@ import FloatingChat from "@/components/FloatingChat";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import HiTechBackground from "@/components/HiTechBackground";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import { startHistorySync } from "@/lib/history";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import ImageGen from "./pages/ImageGen";
@@ -36,6 +37,10 @@ const queryClient = new QueryClient();
 function AppRoutes() {
   const { user, profile, loading } = useAuth();
   const location = useLocation();
+
+  useEffect(() => {
+    if (user?.id && user.email) return startHistorySync(user.id, user.email);
+  }, [user?.id, user?.email]);
 
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });

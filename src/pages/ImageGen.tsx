@@ -12,7 +12,7 @@ import ImageDropZone from "@/components/ImageDropZone";
 import EngineSwitchNotice from "@/components/EngineSwitchNotice";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import { generateImageDirect, getRunwareKey, fileToDataUrl } from "@/lib/runware";
-import { loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem } from "@/lib/history";
+import { loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem, subscribeHistory } from "@/lib/history";
 import { cloudAIReady, generateImageViaCloud } from "@/lib/cloudAI";
 import MediaMetaEditor from "@/components/MediaMetaEditor";
 import { displayTitle, getMeta, matchesMeta, subscribeMeta } from "@/lib/mediaMeta";
@@ -118,7 +118,7 @@ export default function ImageGen() {
     // Histórico local neste Mac.
     // Prefere o arquivo cacheado no IndexedDB (a URL da Runware expira).
     let cancelled = false;
-    (async () => {
+    const load = async () => {
       const items = loadLocalHistory(user.id, "image").slice(0, 20);
       const resolved = await Promise.all(
         items.map(async (item) => {
@@ -132,10 +132,16 @@ export default function ImageGen() {
           };
         })
       );
-      if (!cancelled) setGeneratedImages(resolved);
-    })();
+      // Quem já está na tela mantém o link; a lista segue o histórico mais recente.
+      const ids = loadLocalHistory(user.id, "image").slice(0, 20).map((item) => item.id);
+      if (cancelled || ids.join() !== items.map((item) => item.id).join()) return;
+      setGeneratedImages((current) => resolved.map((item) => current.find((shown) => shown.id === item.id) ?? item));
+    };
+    void load();
+    const off = subscribeHistory(() => void load());
     return () => {
       cancelled = true;
+      off();
     };
   }, [user]);
 

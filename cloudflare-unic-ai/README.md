@@ -22,6 +22,11 @@ Em `wrangler.toml`: `MAX_SIMULTANEAS`, `IMAGENS_DIA`, `VIDEOS_DIA` e `AUDIOS_DIA
 - `unic-ai-midias`: imagens, vídeos e áudios gerados, no arquivo original. Não apaga sozinho.
 - `unic-ai-arquivos`: fotos e áudios enviados para gerar. Apaga em 1 dia.
 
+## Histórico
+
+Cada pessoa tem o seu, ligado ao e-mail da conta no site. Quem tem a senha da equipe e
+usa o mesmo e-mail vê o mesmo histórico. Aparecem os 200 itens mais recentes de cada tipo.
+
 ## Falhas
 
 Painel Admin do site, em "Falhas da UNIC AI": últimas 100, guardadas por 30 dias.
