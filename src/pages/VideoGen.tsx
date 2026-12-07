@@ -13,7 +13,11 @@ import { cloudAIReady, generateVideoViaCloud } from "@/lib/cloudAI";
 import TeamCodeGate from "@/components/TeamCodeGate";
 import { confirmAction } from "@/components/ConfirmDialog";
 import UnicCodeGate from "@/components/UnicCodeGate";
-import { generateUnicVideo, SHOW_OTHER_ENGINES, UNIC_VIDEO_MODELS } from "@/lib/unicAI";
+import GenerationProgress from "@/components/GenerationProgress";
+import { useToolGenerations } from "@/hooks/useToolGenerations";
+import { startGeneration } from "@/lib/generations";
+import { sharedWithTeam } from "@/lib/gallerySync";
+import { videoRequest, SHOW_OTHER_ENGINES, UNIC_VIDEO_MODELS } from "@/lib/unicAI";
 import { publishToGallery } from "@/lib/localGallery";
 import { sendChatMessage } from "@/lib/localChat";
 import { forwardChatToHost, forwardGalleryToHost } from "@/lib/lanSync";
@@ -57,6 +61,13 @@ export default function VideoGen() {
   const [result, setResult] = useState<string | null>(null);
   const [lastPrompt, setLastPrompt] = useState("");
   const [sharingToChat, setSharingToChat] = useState(false);
+  const { active, sending } = useToolGenerations("video", (item) => {
+    if (item.url) {
+      setResult(item.url);
+      setLastPrompt(item.prompt);
+      setError(null);
+    } else setError(item.error ?? null);
+  });
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [referenceImage, setReferenceImage] = useState<string | null>(null);
@@ -124,9 +135,12 @@ export default function VideoGen() {
       const payload = {
         prompt, engine, duration, referenceImage,
       };
-      const { videoUrl } = unicModel
-        ? await generateUnicVideo({ ...payload, startFrame, style, ratio })
-        : getRunwareKey()
+      if (unicModel) {
+        if (!user) return;
+        startGeneration({ userId: user.id, type: "video", prompt, engine, request: videoRequest({ ...payload, startFrame, style, ratio }) });
+        return;
+      }
+      const { videoUrl } = getRunwareKey()
         ? await generateVideoDirect(payload)
         : await generateVideoViaCloud(payload);
       setResult(videoUrl);
@@ -188,7 +202,8 @@ export default function VideoGen() {
         });
         forwardGalleryToHost(item);
         forwardGalleryToCloud(item);
-        toast.success("Vídeo publicado na galeria!");
+        if (await sharedWithTeam(item.id)) toast.success("Vídeo publicado na galeria da equipe!");
+        else toast.warning("Publicado só neste computador por enquanto. Confira a internet e a senha da equipe.");
       } else {
         const inserted = await sendChatMessage({
           userId: user.id,
@@ -348,9 +363,9 @@ export default function VideoGen() {
 
             {unicModel ? <UnicCodeGate /> : !getRunwareKey() && !cloudAIReady() && <TeamCodeGate />}
 
-            <button onClick={handleGenerate} disabled={loading || !prompt.trim()}
+            <button onClick={handleGenerate} disabled={loading || sending || !prompt.trim()}
               className="w-full py-5 rounded-2xl font-display text-xl tracking-[0.2em] text-[hsl(var(--primary-foreground))] bg-orange btn-glow flex items-center justify-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed transition-all hover:scale-[1.01] active:scale-[0.99]">
-              {loading ? <><Loader2 className="w-5 h-5 animate-spin" />GERANDO...</> : <><Wand2 className="w-5 h-5" />GERAR VÍDEO</>}
+              {loading || sending ? <><Loader2 className="w-5 h-5 animate-spin" />ENVIANDO...</> : <><Wand2 className="w-5 h-5" />GERAR VÍDEO</>}
             </button>
           </div>
 
@@ -360,6 +375,7 @@ export default function VideoGen() {
         <div className="animate-fade-in-up" style={{ animationDelay: "200ms" }}>
           <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Preview</label>
           <div className="bg-[hsl(var(--surface))] border border-[hsl(var(--border))] rounded-2xl aspect-video flex items-center justify-center overflow-hidden relative min-h-[260px] max-h-[620px]">
+            {!result && !loading && active[0] && <GenerationProgress item={active[0]} others={active.length - 1} />}
             {loading && (
               <div className="flex flex-col items-center gap-3 z-10 bg-[#0B0B0D]/60 backdrop-blur-sm inset-0 absolute justify-center">
                 <div className="w-12 h-12 rounded-full border-2 border-orange/30 border-t-orange animate-spin" />

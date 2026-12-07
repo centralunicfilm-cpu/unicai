@@ -11,6 +11,7 @@ export const HISTORY_TYPES = {
   background: "Sem fundo",
   narration: "Narração",
   audio: "Áudio separado",
+  sfx: "Efeito sonoro",
   transcription: "Transcrição",
 } as const;
 

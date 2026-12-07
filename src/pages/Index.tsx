@@ -12,6 +12,7 @@ import {
   ArrowDown,
   Paintbrush,
   Armchair,
+  AudioLines,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import PublicGallery from "@/components/PublicGallery";
@@ -25,6 +26,7 @@ const tools = [
   { icon: FileText, title: "Transcrição", description: "Transforme áudio e vídeo em texto.", badge: "IA", path: "/transcription" },
   { icon: Music, title: "Limpeza de Áudio", description: "Separe a voz da música em áudios e vídeos.", path: "/audio-cleaner" },
   { icon: Mic, title: "Narração com IA", description: "Envie um áudio com a voz e a IA lê o seu texto com ela.", badge: "IA", path: "/narration" },
+  { icon: AudioLines, title: "Efeitos Sonoros", description: "Descreva um som e a IA cria o efeito para o seu vídeo.", badge: "IA", path: "/efeitos-sonoros" },
 ];
 
 export default function Index() {

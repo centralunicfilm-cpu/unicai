@@ -21,6 +21,15 @@ rode o comando de novo: a senha antiga para de funcionar para todos.
 
 Em `wrangler.toml`: `MAX_SIMULTANEAS`, `IMAGENS_DIA`, `VIDEOS_DIA` e `AUDIOS_DIA`, e `GPT_DIA` e `MAX_GPT` para o GPT Image 2.6, somando a equipe toda. Depois de mudar: `npx wrangler deploy`.
 
+## Fila
+
+Todo pedido entra na fila e é enviado pelo próprio Worker quando há vaga, na ordem de chegada.
+Continua mesmo com o site fechado. O GPT Image 2.6 tem vagas e fila separadas. Cabem 30 pedidos em cada fila.
+
+## Galeria
+
+O que alguém publica aparece para todos que têm a senha da equipe. Mostra os 100 mais recentes.
+
 ## Arquivos
 
 - `unic-ai-midias`: imagens, vídeos e áudios gerados, no arquivo original. Não apaga sozinho.

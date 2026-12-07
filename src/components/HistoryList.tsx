@@ -10,7 +10,7 @@ import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import { fetchTranscript } from "@/lib/unicAI";
 
 const kindOf = (type: HistoryType) =>
-  type === "video" ? "video" : type === "transcription" ? "text" : type === "narration" || type === "audio" ? "audio" : "image";
+  type === "video" ? "video" : type === "transcription" ? "text" : type === "narration" || type === "audio" || type === "sfx" ? "audio" : "image";
 const extensions = { image: "png", video: "mp4", audio: "mp3", text: "txt" };
 const action = "rounded-lg border border-white/10 p-2 text-white/40 transition-colors hover:border-orange/40 hover:text-orange shrink-0";
 

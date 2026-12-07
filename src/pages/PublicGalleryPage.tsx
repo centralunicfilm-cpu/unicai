@@ -70,7 +70,7 @@ export default function PublicGalleryPage() {
   }, []);
 
   const handleDelete = async (id: string) => {
-    if (!(await confirmAction({ title: "Apagar esta publicação?", description: "Ela sai da galeria e dos recentes neste computador." }))) return;
+    if (!(await confirmAction({ title: "Apagar esta publicação?", description: "Ela sai da galeria para toda a equipe." }))) return;
     removeFromGallery(id);
     setItems((prev) => prev.filter((item) => item.id !== id));
     toast.success("Publicação removida.");
@@ -104,10 +104,10 @@ export default function PublicGalleryPage() {
       <header className="space-y-3">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[hsl(var(--border))] bg-[hsl(var(--surface))]">
           <Film className="w-3.5 h-3.5 text-primary" />
-          <span className="text-[10px] tracking-[0.2em] uppercase font-bold text-[hsl(var(--text-secondary))]">Galeria deste Mac</span>
+          <span className="text-[10px] tracking-[0.2em] uppercase font-bold text-[hsl(var(--text-secondary))]">Galeria da equipe</span>
         </div>
         <h1 className="text-4xl md:text-5xl text-[hsl(var(--text-primary))]">Publicações da Equipe</h1>
-        <p className="text-sm text-[hsl(var(--text-secondary))]">Tudo que a equipe publicar (imagem ou vídeo) aparece aqui neste Mac.</p>
+        <p className="text-sm text-[hsl(var(--text-secondary))]">Tudo que a equipe publicar (imagem ou vídeo) aparece aqui para todos.</p>
       </header>
 
       <section className="space-y-5">

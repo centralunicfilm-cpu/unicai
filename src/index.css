@@ -217,3 +217,24 @@
     animation: none;
   }
 }
+
+/* Fundo em movimento enquanto a IA gera */
+@keyframes generation-glow {
+  0% { transform: translate3d(-12%, -8%, 0) rotate(0deg) scale(1.1); }
+  50% { transform: translate3d(12%, 8%, 0) rotate(180deg) scale(1.35); }
+  100% { transform: translate3d(-12%, -8%, 0) rotate(360deg) scale(1.1); }
+}
+
+.generation-glow {
+  background:
+    radial-gradient(circle at 30% 35%, hsl(var(--orange) / 0.32), transparent 42%),
+    radial-gradient(circle at 70% 65%, hsl(var(--orange) / 0.16), transparent 45%);
+  filter: blur(28px);
+  animation: generation-glow 14s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .generation-glow {
+    animation: none;
+  }
+}

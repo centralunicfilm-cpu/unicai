@@ -119,27 +119,37 @@ async function run(body: Record<string, unknown>, file?: Blob): Promise<UnicFile
   }
 }
 
-export async function generateUnicImage(args: {
+// ---------- Pedidos que passam pela fila (src/lib/generations.ts) ----------
+export type UnicRequest = { modelo: string; [field: string]: unknown };
+
+export interface UnicJob {
+  id: string;
+  estado: "gerando" | "pronto" | "falhou";
+  /** Posição na fila; sem ela, já está gerando. */
+  fila?: number;
+  url?: string;
+  error?: string;
+}
+
+export function imageRequest(args: {
   prompt: string;
   style: string;
   ratio: string;
   engine: string;
   effort?: GptEffortLevel;
   referenceImages: string[];
-}): Promise<{ imageUrl: string }> {
-  // Com referência o texto é uma instrução de edição: o estilo atrapalharia.
-  const prompt = args.referenceImages.length ? args.prompt : `${args.prompt}. Estilo visual: ${args.style}.`;
-  const [{ url: imageUrl }] = await run({
+}): UnicRequest {
+  return {
     modelo: UNIC_IMAGE_MODELS[args.engine],
-    prompt,
+    // Com referência o texto é uma instrução de edição: o estilo atrapalharia.
+    prompt: args.referenceImages.length ? args.prompt : `${args.prompt}. Estilo visual: ${args.style}.`,
     proporcao: args.ratio,
     referencias: args.referenceImages,
     esforco: args.effort,
-  });
-  return { imageUrl };
+  };
 }
 
-export async function generateUnicVideo(args: {
+export function videoRequest(args: {
   prompt: string;
   style: string;
   ratio: string;
@@ -147,19 +157,55 @@ export async function generateUnicVideo(args: {
   duration: number;
   referenceImage: string | null;
   startFrame: string | null;
-}): Promise<{ videoUrl: string }> {
+}): UnicRequest {
   const model = UNIC_VIDEO_MODELS[args.engine];
-  const images = model.images ? [args.startFrame, args.referenceImage].filter(Boolean) : [];
-  const [{ url: videoUrl }] = await run({
+  return {
     modelo: model.id,
     prompt: `${args.prompt}. Estilo visual: ${args.style}.`,
     proporcao: args.ratio,
     duracao: args.duration,
-    referencias: images,
+    referencias: model.images ? [args.startFrame, args.referenceImage].filter(Boolean) : [],
     primeiroQuadro: !!args.startFrame,
-  });
-  return { videoUrl };
+  };
 }
+
+export function architectureRequest(args: { model: string; images: string[]; prompt: string; scenario?: string; aspect?: number; effort?: GptEffortLevel }): UnicRequest {
+  return { modelo: args.model, referencias: args.images, prompt: args.prompt, cenario: args.scenario, aspecto: args.aspect, esforco: args.effort };
+}
+
+export function soundRequest(prompt: string, duration: number): UnicRequest {
+  return { modelo: "sfx", prompt, duracao: duration };
+}
+
+/** Senha trocada: esquece a antiga, para a tela pedir a nova. */
+function forgetCode(e: unknown, code: string) {
+  if (e instanceof UnicError && e.status === 401 && unicCode() === code) setUnicCode("");
+}
+
+export async function sendJob(id: string, request: UnicRequest): Promise<UnicJob> {
+  const code = unicCode();
+  try {
+    return await call("/gerar", code, { ...request, id });
+  } catch (e) {
+    forgetCode(e, code);
+    throw e;
+  }
+}
+
+/** null = o servidor não conhece esta geração. */
+export async function checkJob(id: string): Promise<UnicJob | null> {
+  const code = unicCode();
+  try {
+    return await call(`/tarefa/${id}`, code);
+  } catch (e) {
+    if (e instanceof UnicError && e.status === 404) return null;
+    forgetCode(e, code);
+    throw e;
+  }
+}
+
+/** O pedido pode ter chegado mesmo sem resposta (queda de rede) ou já estar lá (409). */
+export const maybeSent = (e: unknown) => e instanceof UnicError && (e.status === 0 || e.status === 409 || e.status >= 520);
 
 export async function removeBackground(image: string): Promise<string> {
   const [{ url }] = await run({ modelo: "background-remover-1", referencias: [image] });
@@ -245,8 +291,18 @@ export async function exchangeHistory<T>(email: string, itens: T[], apagados: st
   try {
     return (await call("/historico", code, { email, itens, apagados })).itens;
   } catch (e) {
-    // Senha trocada: esquece a antiga, para não ficar repetindo a tentativa errada.
-    if (e instanceof UnicError && e.status === 401 && unicCode() === code) setUnicCode("");
+    forgetCode(e, code);
+    throw e;
+  }
+}
+
+/** Envia o que foi publicado ou apagado aqui e recebe a galeria da equipe. */
+export async function exchangeGallery<T>(itens: T[], apagados: string[]): Promise<T[]> {
+  const code = unicCode();
+  try {
+    return (await call("/galeria", code, { itens, apagados })).itens;
+  } catch (e) {
+    forgetCode(e, code);
     throw e;
   }
 }
@@ -272,9 +328,4 @@ export interface UnicFailure {
 
 export async function listUnicFailures(): Promise<UnicFailure[]> {
   return (await call("/falhas", unicCode())).falhas;
-}
-
-export async function runArchitecture(args: { model: string; images: string[]; prompt: string; scenario?: string; aspect?: number; effort?: GptEffortLevel }): Promise<string> {
-  const [{ url }] = await run({ modelo: args.model, referencias: args.images, prompt: args.prompt, cenario: args.scenario, aspecto: args.aspect, esforco: args.effort });
-  return url;
 }

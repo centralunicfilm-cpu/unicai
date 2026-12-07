@@ -6,9 +6,11 @@ import ImageDropZone from "@/components/ImageDropZone";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import GptEffort from "@/components/GptEffort";
-import { runArchitecture, type GptEffortLevel } from "@/lib/unicAI";
+import GenerationProgress from "@/components/GenerationProgress";
+import { useToolGenerations } from "@/hooks/useToolGenerations";
+import { startGeneration } from "@/lib/generations";
+import { architectureRequest, type GptEffortLevel } from "@/lib/unicAI";
 import { useAuth } from "@/contexts/AuthContext";
-import { recordHistory } from "@/lib/history";
 import HistoryList from "@/components/HistoryList";
 import room from "@/assets/arquitetura/room.jpg";
 import sofa from "@/assets/arquitetura/sofa.jpg";
@@ -151,8 +153,8 @@ export default function Architecture() {
   const [scenario, setScenario] = useState("beach");
   const [useGpt, setUseGpt] = useState(true);
   const [effort, setEffort] = useState<GptEffortLevel>("medio");
-  const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const { active, sending: loading } = useToolGenerations("render", (item) => item.url && setResult(item.url));
 
   const ready = !!photo && (!tool.needsObject || !!object) && (!tool.needsPrompt || !!prompt.trim());
 
@@ -177,26 +179,27 @@ export default function Architecture() {
   };
 
   const handleGenerate = async () => {
-    if (!ready || loading || !photo) return;
-    setLoading(true);
+    if (!ready || loading || !photo || !user) return;
     setResult(null);
     const gpt = tool.gptModel && (useGpt || !tool.model);
     try {
-      const url = await runArchitecture({
-        model: (gpt ? tool.gptModel : tool.model)!,
-        images: tool.needsObject && object ? [photo, object] : [photo],
+      const aspect = gpt ? await imageAspect(photo) : undefined;
+      startGeneration({
+        userId: user.id,
+        type: "render",
         prompt: prompt.trim(),
-        scenario: tool.scenario ? scenario : undefined,
-        aspect: gpt ? await imageAspect(photo) : undefined,
-        effort: gpt ? effort : undefined,
+        engine: gpt ? `${tool.name} · GPT Image 2.6` : tool.name,
+        request: architectureRequest({
+          model: (gpt ? tool.gptModel : tool.model)!,
+          images: tool.needsObject && object ? [photo, object] : [photo],
+          prompt: prompt.trim(),
+          scenario: tool.scenario ? scenario : undefined,
+          aspect,
+          effort: gpt ? effort : undefined,
+        }),
       });
-      setResult(url);
-      recordHistory(user?.id, { type: "render", url, prompt: prompt.trim(), engine: gpt ? `${tool.name} · GPT Image 2.6` : tool.name });
-      toast.success("Imagem pronta!");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível gerar.");
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -298,19 +301,21 @@ export default function Architecture() {
               className="w-full py-5 rounded-2xl font-display text-xl tracking-[0.15em] uppercase text-[hsl(var(--primary-foreground))] bg-orange btn-glow flex items-center justify-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Wand2 className="w-5 h-5" />}
-              {loading ? "Gerando..." : tool.action}
+              {loading ? "Enviando..." : tool.action}
             </button>
           </div>
 
           <div className="space-y-4 min-w-0">
             <span className={labelClass}>Resultado</span>
-            <div className="bg-[hsl(var(--surface))] border border-[hsl(var(--border))] rounded-2xl aspect-[4/3] flex items-center justify-center overflow-hidden">
+            <div className="bg-[hsl(var(--surface))] border border-[hsl(var(--border))] rounded-2xl aspect-[4/3] flex items-center justify-center overflow-hidden relative">
               {result ? (
                 <img src={result} alt="Resultado" className="w-full h-full object-contain" />
+              ) : active[0] ? (
+                <GenerationProgress item={active[0]} others={active.length - 1} />
               ) : (
                 <div className="flex flex-col items-center gap-3 text-[hsl(var(--text-dim))]">
-                  {loading ? <Loader2 className="w-12 h-12 animate-spin text-orange" /> : <ImageIcon className="w-12 h-12 opacity-20" />}
-                  <p className="text-sm">{loading ? "Leva de 20 segundos a 1 minuto" : "O resultado aparecerá aqui"}</p>
+                  <ImageIcon className="w-12 h-12 opacity-20" />
+                  <p className="text-sm">O resultado aparecerá aqui</p>
                 </div>
               )}
             </div>

@@ -6,10 +6,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HashRouter, Routes, Route, useLocation } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import FloatingChat from "@/components/FloatingChat";
+import GenerationTray from "@/components/GenerationTray";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import HiTechBackground from "@/components/HiTechBackground";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { startHistorySync } from "@/lib/history";
+import { startGallerySync } from "@/lib/gallerySync";
+import { resumeGenerations } from "@/lib/generations";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import ImageGen from "./pages/ImageGen";
@@ -19,6 +22,7 @@ import Architecture from "./pages/Architecture";
 import BgRemover from "./pages/BgRemover";
 import Transcription from "./pages/Transcription";
 import Narration from "./pages/Narration";
+import SoundEffects from "./pages/SoundEffects";
 import AudioCleaner from "./pages/AudioCleaner";
 import MySpace from "./pages/MySpace";
 import AccountSettings from "./pages/AccountSettings";
@@ -41,6 +45,12 @@ function AppRoutes() {
   useEffect(() => {
     if (user?.id && user.email) return startHistorySync(user.id, user.email);
   }, [user?.id, user?.email]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    resumeGenerations(user.id);
+    return startGallerySync();
+  }, [user?.id]);
 
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -91,6 +101,7 @@ function AppRoutes() {
           <Route path="/thumbnail-gen" element={<ThumbnailGen />} />
           <Route path="/transcription" element={<Transcription />} />
           <Route path="/narration" element={<Narration />} />
+          <Route path="/efeitos-sonoros" element={<SoundEffects />} />
           <Route path="/arquitetura" element={<Architecture />} />
           <Route path="/bg-remover" element={<BgRemover />} />
           <Route path="/audio-cleaner" element={<AudioCleaner />} />
@@ -108,6 +119,7 @@ function AppRoutes() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
+      <GenerationTray />
       <FloatingChat />
       <ConfirmDialog />
     </div>

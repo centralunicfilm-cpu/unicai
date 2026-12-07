@@ -20,7 +20,11 @@ import { confirmAction } from "@/components/ConfirmDialog";
 import TeamCodeGate from "@/components/TeamCodeGate";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import GptEffort from "@/components/GptEffort";
-import { generateUnicImage, GPT_ENGINE, type GptEffortLevel, SHOW_OTHER_ENGINES, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
+import GenerationProgress from "@/components/GenerationProgress";
+import { useToolGenerations } from "@/hooks/useToolGenerations";
+import { startGeneration } from "@/lib/generations";
+import { sharedWithTeam } from "@/lib/gallerySync";
+import { imageRequest, GPT_ENGINE, type GptEffortLevel, SHOW_OTHER_ENGINES, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
 import { fetchAndCache, loadBlobUrl } from "@/lib/mediaCache";
 import { IMAGE_PREFILL_KEY } from "@/pages/Prompts";
 
@@ -63,6 +67,13 @@ export default function ImageGen() {
   const [style, setStyle] = useState("Cinematográfico");
   const [ratio, setRatio] = useState("16:9");
   const [loading, setLoading] = useState(false);
+  const { active, sending } = useToolGenerations("image", (item) => {
+    if (item.url) {
+      setResult(item.url);
+      setLastPrompt(item.prompt);
+      setError(null);
+    } else setError(item.error ?? null);
+  });
   const [publishing, setPublishing] = useState(false);
   const [sharingToChat, setSharingToChat] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -199,9 +210,12 @@ export default function ImageGen() {
         engine,
         referenceImages: validReferenceImages,
       };
-      const { imageUrl } = engine in UNIC_IMAGE_MODELS
-        ? await generateUnicImage({ ...payload, effort })
-        : getRunwareKey()
+      if (engine in UNIC_IMAGE_MODELS) {
+        if (!user) return;
+        startGeneration({ userId: user.id, type: "image", prompt, engine, request: imageRequest({ ...payload, effort }) });
+        return;
+      }
+      const { imageUrl } = getRunwareKey()
         ? await generateImageDirect(payload)
         : await generateImageViaCloud(payload);
 
@@ -278,7 +292,8 @@ export default function ImageGen() {
       });
       forwardGalleryToHost(item);
       forwardGalleryToCloud(item);
-      toast.success("Publicado na galeria!");
+      if (await sharedWithTeam(item.id)) toast.success("Publicado na galeria da equipe!");
+      else toast.warning("Publicado só neste computador por enquanto. Confira a internet e a senha da equipe.");
     } catch (e: any) {
       toast.error(e?.message || "Erro ao publicar");
     } finally {
@@ -427,15 +442,16 @@ export default function ImageGen() {
 
             {engine in UNIC_IMAGE_MODELS ? <UnicCodeGate /> : !getRunwareKey() && !cloudAIReady() && <TeamCodeGate />}
 
-            <button onClick={handleGenerate} disabled={loading || !prompt.trim()}
+            <button onClick={handleGenerate} disabled={loading || sending || !prompt.trim()}
               className="w-full py-5 rounded-2xl font-display text-xl tracking-[0.2em] text-[hsl(var(--primary-foreground))] bg-orange btn-glow flex items-center justify-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed transition-all hover:scale-[1.01] active:scale-[0.99]">
-              {loading ? <><Loader2 className="w-5 h-5 animate-spin" />GERANDO...</> : <><Wand2 className="w-5 h-5" />GERAR IMAGEM</>}
+              {loading || sending ? <><Loader2 className="w-5 h-5 animate-spin" />ENVIANDO...</> : <><Wand2 className="w-5 h-5" />GERAR IMAGEM</>}
             </button>
           </div>
 
           <div className="w-full animate-fade-in-up" style={{ animationDelay: "200ms" }}>
             <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Preview</label>
             <div className="bg-[hsl(var(--surface))] border border-[hsl(var(--border))] rounded-2xl aspect-video min-h-[260px] max-h-[620px] flex items-center justify-center overflow-hidden relative">
+              {!result && !loading && active[0] && <GenerationProgress item={active[0]} others={active.length - 1} />}
               {loading && (
                 <div className="flex flex-col items-center gap-3 z-10 bg-[#0B0B0D]/60 backdrop-blur-sm inset-0 absolute items-center justify-center">
                   <div className="w-12 h-12 rounded-full border-2 border-orange/30 border-t-orange animate-spin" />

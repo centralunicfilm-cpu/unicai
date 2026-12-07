@@ -5,9 +5,11 @@ import ImageDropZone from "@/components/ImageDropZone";
 import UnicCodeGate from "@/components/UnicCodeGate";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import GptEffort from "@/components/GptEffort";
-import { generateUnicImage, GPT_ENGINE, type GptEffortLevel, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
+import GenerationProgress from "@/components/GenerationProgress";
+import { useToolGenerations } from "@/hooks/useToolGenerations";
+import { startGeneration } from "@/lib/generations";
+import { imageRequest, GPT_ENGINE, type GptEffortLevel, UNIC_IMAGE_HINT, UNIC_IMAGE_MODELS } from "@/lib/unicAI";
 import { useAuth } from "@/contexts/AuthContext";
-import { recordHistory } from "@/lib/history";
 import HistoryList from "@/components/HistoryList";
 
 const platforms = ["YouTube", "Instagram", "TikTok", "LinkedIn", "Podcast"];
@@ -21,34 +23,37 @@ export default function ThumbnailGen() {
   const [title, setTitle] = useState("");
   const [platform, setPlatform] = useState("YouTube");
   const [thumbStyle, setThumbStyle] = useState("Dramático");
-  const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { active, sending } = useToolGenerations("thumbnail", (item) => {
+    setResult(item.url ?? null);
+    setError(item.error ?? null);
+  });
 
   const [reference, setReference] = useState<string | null>(null);
   const ratio = platformRatios[platform];
 
-  const handleGenerate = async () => {
-    if (!title.trim()) return;
-    setLoading(true);
+  const handleGenerate = () => {
+    if (!title.trim() || !user) return;
     setError(null);
     setResult(null);
-
     try {
-      const { imageUrl } = await generateUnicImage({
+      startGeneration({
+        userId: user.id,
+        type: "thumbnail",
+        prompt: title.trim(),
         engine,
-        effort,
-        prompt: `Professional ${platform} thumbnail for a video titled "${title.trim()}". ${thumbStyle} style, bold readable typography with the title text, high contrast, eye-catching composition`,
-        style: thumbStyle,
-        ratio,
-        referenceImages: reference ? [reference] : [],
+        request: imageRequest({
+          engine,
+          effort,
+          prompt: `Professional ${platform} thumbnail for a video titled "${title.trim()}". ${thumbStyle} style, bold readable typography with the title text, high contrast, eye-catching composition`,
+          style: thumbStyle,
+          ratio,
+          referenceImages: reference ? [reference] : [],
+        }),
       });
-      setResult(imageUrl);
-      recordHistory(user?.id, { type: "thumbnail", url: imageUrl, prompt: title.trim(), engine });
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível gerar.");
     }
   };
 
@@ -145,10 +150,10 @@ export default function ThumbnailGen() {
 
             <button
               onClick={handleGenerate}
-              disabled={loading || !title.trim()}
+              disabled={sending || !title.trim()}
               className="w-full py-5 rounded-2xl font-display text-xl tracking-[0.2em] text-[hsl(var(--primary-foreground))] bg-orange btn-glow flex items-center justify-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed transition-all hover:scale-[1.01] active:scale-[0.99]"
             >
-              {loading ? <><Loader2 className="w-5 h-5 animate-spin" />GERANDO...</> : <><Wand2 className="w-5 h-5" />GERAR THUMBNAIL</>}
+              {sending ? <><Loader2 className="w-5 h-5 animate-spin" />ENVIANDO...</> : <><Wand2 className="w-5 h-5" />GERAR THUMBNAIL</>}
             </button>
 
             {error && <div className="bg-destructive/10 border border-destructive/30 rounded-2xl px-4 py-3 text-sm text-destructive">{error}</div>}
@@ -157,14 +162,9 @@ export default function ThumbnailGen() {
           <div className="lg:col-span-5 animate-fade-in-up" style={{ animationDelay: "200ms" }}>
             <label className="block text-xs font-semibold tracking-wider text-[hsl(var(--text-secondary))] mb-3 uppercase">Resultado Final</label>
             <div className="bg-[hsl(var(--surface))] border border-[hsl(var(--border))] rounded-2xl aspect-video flex items-center justify-center overflow-hidden relative shadow-2xl">
-              {loading && (
-                <div className="absolute inset-0 z-10 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center gap-3">
-                  <div className="w-12 h-12 rounded-full border-2 border-orange/30 border-t-orange animate-spin" />
-                  <p className="text-[10px] font-bold tracking-[0.2em] text-orange uppercase">Renderizando...</p>
-                </div>
-              )}
-              {result && !loading && <img src={result} alt="Thumbnail" className="w-full h-full object-contain rounded-xl" />}
-              {!result && !loading && (
+              {!result && active[0] && <GenerationProgress item={active[0]} others={active.length - 1} />}
+              {result && <img src={result} alt="Thumbnail" className="w-full h-full object-contain rounded-xl" />}
+              {!result && !active.length && (
                 <div className="flex flex-col items-center gap-4 text-[hsl(var(--text-dim))]">
                   <div className="w-16 h-16 rounded-full border border-white/5 flex items-center justify-center mb-2">
                     <Paintbrush className="w-8 h-8 opacity-20" />
@@ -173,7 +173,7 @@ export default function ThumbnailGen() {
                 </div>
               )}
 
-              {result && !loading && (
+              {result && (
                 <div className="absolute inset-x-0 bottom-0 p-6 bg-gradient-to-t from-black/90 to-transparent">
                   <button onClick={() => downloadOriginalMedia(result, "unicfilm-thumbnail.png")} className="w-full py-3.5 rounded-xl bg-orange text-white text-xs font-bold tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-orange/30 transition-transform hover:scale-105">
                     <Download className="w-4 h-4" /> BAIXAR

@@ -19,12 +19,14 @@ export interface ResolvedGalleryItem extends LocalGalleryItem {
   displayUrl: string;
 }
 
+/** Publicou ou apagou aqui: precisa subir para a equipe. */
+export const GALLERY_EDITED = "unicfilm:gallery:edited";
 const GALLERY_KEY = "unicfilm.local.gallery";
 const MAX_ITEMS = 100;
 // Ids apagados aqui: sem isto a sincronização traz o item de volta.
 const REMOVED_KEY = "unicfilm.local.gallery.removed";
 
-function listRemoved(): string[] {
+export function listRemoved(): string[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(REMOVED_KEY) || "[]");
     return Array.isArray(parsed) ? parsed : [];
@@ -46,6 +48,11 @@ export function listGallery(): LocalGalleryItem[] {
 
 function saveGallery(items: LocalGalleryItem[]) {
   localStorage.setItem(GALLERY_KEY, JSON.stringify(items.slice(0, MAX_ITEMS)));
+}
+
+export function replaceGallery(items: LocalGalleryItem[]) {
+  saveGallery(items);
+  window.dispatchEvent(new CustomEvent("unicfilm:gallery"));
 }
 
 export async function publishToGallery(args: {
@@ -92,6 +99,7 @@ export function removeFromGallery(id: string) {
   localStorage.setItem(REMOVED_KEY, JSON.stringify([id, ...listRemoved()].slice(0, 1000)));
   saveGallery(items.filter((item) => item.id !== id));
   void deleteBlob(`gallery-${id}`);
+  window.dispatchEvent(new Event(GALLERY_EDITED));
   if (removed?.historyId) removeLocalHistoryItem(removed.userId, removed.mediaType, removed.historyId);
 }
 

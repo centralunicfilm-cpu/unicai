@@ -6,6 +6,7 @@ import {
     Image as ImageIcon,
     Paintbrush,
     Mic,
+    AudioLines,
     FileText,
     User,
     Settings,
@@ -48,6 +49,7 @@ const studioItems = [
     { title: "Remover Fundo", href: "/bg-remover", icon: Scissors, description: "Recorte imagens com fundo transparente" },
     { title: "Limpeza de Áudio", href: "/audio-cleaner", icon: Music, description: "Separe a voz da música" },
     { title: "Narração IA", href: "/narration", icon: Mic, description: "Leia um texto com a voz de um áudio" },
+    { title: "Efeitos Sonoros", href: "/efeitos-sonoros", icon: AudioLines, description: "Crie sons a partir de um texto" },
     { title: "Transcrição", href: "/transcription", icon: FileText, description: "Transforme áudio em texto" },
 ];
 
