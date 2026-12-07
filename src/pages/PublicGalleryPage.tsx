@@ -67,7 +67,7 @@ export default function PublicGalleryPage() {
   }, []);
 
   const handleDelete = (id: string) => {
-    if (!confirm("Remover esta publicação da galeria deste Mac?")) return;
+    if (!confirm("Apagar da galeria e dos seus recentes neste computador?")) return;
     removeFromGallery(id);
     setItems((prev) => prev.filter((item) => item.id !== id));
     toast.success("Publicação removida.");

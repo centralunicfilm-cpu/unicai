@@ -1,7 +1,8 @@
 // Galeria pública LOCAL (neste Mac) — substitui a tabela "messages" do Supabase.
 // Metadados no localStorage + arquivos no IndexedDB (as URLs da Runware expiram).
 
-import { fetchAndCache, loadBlobUrl } from "./mediaCache";
+import { deleteBlob, fetchAndCache, loadBlobUrl } from "./mediaCache";
+import { removeLocalHistoryItem } from "./runware";
 
 export interface LocalGalleryItem {
   id: string;
@@ -11,6 +12,7 @@ export interface LocalGalleryItem {
   mediaUrl: string; // referência remota (pode expirar; o arquivo real fica no IndexedDB)
   mediaType: "image" | "video";
   createdAt: string;
+  historyId?: string; // item correspondente no histórico de quem gerou
 }
 
 export interface ResolvedGalleryItem extends LocalGalleryItem {
@@ -19,6 +21,17 @@ export interface ResolvedGalleryItem extends LocalGalleryItem {
 
 const GALLERY_KEY = "unicfilm.local.gallery";
 const MAX_ITEMS = 100;
+// Ids apagados aqui: sem isto a sincronização traz o item de volta.
+const REMOVED_KEY = "unicfilm.local.gallery.removed";
+
+function listRemoved(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(REMOVED_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 export function listGallery(): LocalGalleryItem[] {
   try {
@@ -41,6 +54,7 @@ export async function publishToGallery(args: {
   content: string;
   sourceUrl: string;
   mediaType: "image" | "video";
+  historyId?: string;
 }): Promise<LocalGalleryItem> {
   const item: LocalGalleryItem = {
     id: crypto.randomUUID(),
@@ -50,6 +64,7 @@ export async function publishToGallery(args: {
     mediaUrl: args.sourceUrl,
     mediaType: args.mediaType,
     createdAt: new Date().toISOString(),
+    historyId: args.historyId,
   };
   // Guarda o arquivo de verdade neste Mac (não bloqueia em caso de falha — usa a URL remota).
   try {
@@ -72,7 +87,12 @@ export async function resolveGallery(): Promise<ResolvedGalleryItem[]> {
 }
 
 export function removeFromGallery(id: string) {
-  saveGallery(listGallery().filter((item) => item.id !== id));
+  const items = listGallery();
+  const removed = items.find((item) => item.id === id);
+  localStorage.setItem(REMOVED_KEY, JSON.stringify([id, ...listRemoved()].slice(0, 1000)));
+  saveGallery(items.filter((item) => item.id !== id));
+  void deleteBlob(`gallery-${id}`);
+  if (removed?.historyId) removeLocalHistoryItem(removed.userId, removed.mediaType, removed.historyId);
 }
 
 // Mescla item vindo da rede (anfitrião) — sem duplicar. Retorna true se inseriu.
@@ -80,8 +100,8 @@ export async function mergeGalleryItem(
   item: LocalGalleryItem,
   dataUrl?: string | null
 ): Promise<boolean> {
-  const current = listGallery();
-  if (current.some((g) => g.id === item.id)) return false;
+  const skip = () => listRemoved().includes(item.id) || listGallery().some((g) => g.id === item.id);
+  if (skip()) return false;
   if (dataUrl) {
     try {
       const { cacheBlob } = await import("./mediaCache");
@@ -91,6 +111,7 @@ export async function mergeGalleryItem(
       /* segue com referência remota */
     }
   }
-  saveGallery([item, ...current]);
+  if (skip()) return false;
+  saveGallery([item, ...listGallery()]);
   return true;
 }

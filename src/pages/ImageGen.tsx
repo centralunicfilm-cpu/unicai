@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Image, Download, Loader2, Wand2, Images, MessagesSquare, Maximize2, Pencil, Search } from "lucide-react";
+import { Trash2, Image, Download, Loader2, Wand2, Images, MessagesSquare, Maximize2, Pencil, Search } from "lucide-react";
 import FullscreenViewer from "@/components/FullscreenViewer";
 import { publishToGallery } from "@/lib/localGallery";
 import { sendChatMessage } from "@/lib/localChat";
@@ -11,7 +11,7 @@ import ToolPageLayout from "@/components/ToolPageLayout";
 import ImageDropZone from "@/components/ImageDropZone";
 import EngineSwitchNotice from "@/components/EngineSwitchNotice";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
-import { generateImageDirect, getRunwareKey, fileToDataUrl, loadLocalHistory, saveLocalHistoryItem } from "@/lib/runware";
+import { generateImageDirect, getRunwareKey, fileToDataUrl, loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem } from "@/lib/runware";
 import { cloudAIReady, generateImageViaCloud } from "@/lib/cloudAI";
 import MediaMetaEditor from "@/components/MediaMetaEditor";
 import { displayTitle, getMeta, matchesMeta, subscribeMeta } from "@/lib/mediaMeta";
@@ -246,6 +246,13 @@ export default function ImageGen() {
     }
   };
 
+  const handleRemove = (item: GeneratedImage) => {
+    if (!user || !confirm("Apagar esta imagem dos recentes?")) return;
+    removeLocalHistoryItem(user.id, "image", item.id);
+    setGeneratedImages((current) => current.filter((entry) => entry.id !== item.id));
+    if (result === item.url) setResult(null);
+  };
+
   const handlePublish = async () => {
     if (!result || !user) return;
     setPublishing(true);
@@ -257,6 +264,7 @@ export default function ImageGen() {
         content: lastPrompt || prompt,
         sourceUrl: result,
         mediaType: "image",
+        historyId: generatedImages.find((image) => image.url === result)?.id,
       });
       forwardGalleryToHost(item);
       forwardGalleryToCloud(item);
@@ -534,6 +542,15 @@ export default function ImageGen() {
                         >
                           <Download className="h-4 w-4" />
                         </a>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(image)}
+                          className="rounded-lg border border-white/10 p-2 text-white/40 transition-colors hover:border-red-400/40 hover:text-red-400 shrink-0"
+                          aria-label="Apagar"
+                          title="Apagar"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                       {getMeta(`history:${image.id}`).tags.length > 0 && (
                         <p className="truncate text-[10px] text-orange/70">

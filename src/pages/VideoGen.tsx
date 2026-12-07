@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Video, Loader2, Wand2, Play, Download, Images, MessagesSquare, Maximize2 } from "lucide-react";
+import { Trash2, Video, Loader2, Wand2, Play, Download, Images, MessagesSquare, Maximize2 } from "lucide-react";
 import ToolPageLayout from "@/components/ToolPageLayout";
 import ImageDropZone from "@/components/ImageDropZone";
 import EngineSwitchNotice from "@/components/EngineSwitchNotice";
@@ -7,7 +7,7 @@ import FullscreenViewer from "@/components/FullscreenViewer";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
-import { generateVideoDirect, getRunwareKey, loadLocalHistory, saveLocalHistoryItem } from "@/lib/runware";
+import { generateVideoDirect, getRunwareKey, loadLocalHistory, removeLocalHistoryItem, saveLocalHistoryItem } from "@/lib/runware";
 import { cloudAIReady, generateVideoViaCloud } from "@/lib/cloudAI";
 import TeamCodeGate from "@/components/TeamCodeGate";
 import UnicCodeGate from "@/components/UnicCodeGate";
@@ -165,6 +165,13 @@ export default function VideoGen() {
     }
   };
 
+  const handleRemove = (item: GeneratedVideo) => {
+    if (!user || !confirm("Apagar este vídeo dos recentes?")) return;
+    removeLocalHistoryItem(user.id, "video", item.id);
+    setGeneratedVideos((current) => current.filter((entry) => entry.id !== item.id));
+    if (result === item.url) setResult(null);
+  };
+
   const shareGeneratedVideo = async (destination: "chat" | "gallery") => {
     if (!result || !user) return;
     destination === "chat" ? setSharingToChat(true) : setPublishing(true);
@@ -177,6 +184,7 @@ export default function VideoGen() {
           content: lastPrompt || prompt,
           sourceUrl: result,
           mediaType: "video",
+          historyId: generatedVideos.find((video) => video.url === result)?.id,
         });
         forwardGalleryToHost(item);
         forwardGalleryToCloud(item);
@@ -467,6 +475,15 @@ export default function VideoGen() {
                     >
                       <Download className="h-4 w-4" />
                     </a>
+                    <button
+                      type="button"
+                      onClick={() => handleRemove(video)}
+                      className="rounded-lg border border-white/10 p-2 text-white/40 transition-colors hover:border-red-400/40 hover:text-red-400 shrink-0"
+                      aria-label="Apagar"
+                      title="Apagar"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
                 </article>
               ))}

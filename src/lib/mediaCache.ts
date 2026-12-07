@@ -30,6 +30,17 @@ export async function cacheBlob(key: string, blob: Blob): Promise<void> {
   });
 }
 
+export async function deleteBlob(key: string): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(key);
+    tx.oncomplete = () => db.close();
+  } catch {
+    /* o arquivo fica no cache, mas fora das listas */
+  }
+}
+
 export async function loadBlobUrl(key: string): Promise<string | null> {
   try {
     const db = await openDb();
