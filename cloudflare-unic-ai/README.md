@@ -17,6 +17,11 @@ rode o comando de novo: a senha antiga para de funcionar para todos.
 
 Em `wrangler.toml`: `MAX_SIMULTANEAS`, `IMAGENS_DIA`, `VIDEOS_DIA` e `AUDIOS_DIA`, somando a equipe toda. Depois de mudar: `npx wrangler deploy`.
 
+## Arquivos
+
+- `unic-ai-midias`: imagens, vídeos e áudios gerados, no arquivo original. Não apaga sozinho.
+- `unic-ai-arquivos`: fotos e áudios enviados para gerar. Apaga em 1 dia.
+
 ## Falhas
 
 Painel Admin do site, em "Falhas da UNIC AI": últimas 100, guardadas por 30 dias.

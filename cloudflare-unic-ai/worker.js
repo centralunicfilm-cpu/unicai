@@ -235,7 +235,7 @@ async function atualizar(env, controle, job) {
   const r = interpretar(await postML(env, job.consulta));
   if (r.estado === "gerando" || (r.estado === "falhou" && r.temporario)) return job;
   if (r.estado === "falhou") return controle.falhar(job.id, "geração", r.motivo, mensagemPublica(r.motivo));
-  return controle.concluir(job.id, r.url);
+  return entregar(env, controle, job.id, job.tipo, r.url);
 }
 
 // ---------- Estado: tarefas, limites e tentativas de senha ----------
@@ -366,16 +366,43 @@ async function receberArquivo(request, env, origem) {
   return { arquivo: `${origem}/ref/${chave}` };
 }
 
-async function servirArquivo(request, env, chave) {
-  const obj = await env.ARQUIVOS.get(chave, { range: request.headers });
-  if (!obj) return new Response("404", { status: 404 });
-  const headers = new Headers({ "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes" });
+async function servirArquivo(request, balde, chave, extras = {}) {
+  const obj = await balde.get(chave, request.headers.has("Range") ? { range: request.headers } : {});
+  if (!obj) return null;
+  const headers = new Headers({ ...extras, "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes" });
   const parcial = request.headers.has("Range") && obj.range;
   const inicio = parcial ? (obj.range.offset ?? obj.size - obj.range.suffix) : 0;
   const tamanho = parcial ? (obj.range.length ?? obj.size - inicio) : obj.size;
   headers.set("Content-Length", String(tamanho));
   if (parcial) headers.set("Content-Range", `bytes ${inicio}-${inicio + tamanho - 1}/${obj.size}`);
   return new Response(request.method === "HEAD" ? null : obj.body, { status: parcial ? 206 : 200, headers });
+}
+
+// ---------- Resultados: os links da ModelsLab expiram, então o arquivo original vai para o R2 ----------
+async function guardar(env, id, n, tipo, url) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(120e3) });
+  if (!r.ok || !r.body) throw new Error(`o resultado não abriu (HTTP ${r.status})`);
+  const mime = (r.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  const padrao = { video: "video/mp4", audio: "audio/mpeg", texto: "text/plain; charset=utf-8" }[tipo] || "image/png";
+  const contentType = tipo !== "texto" && /^(image\/(png|jpeg|webp)|video\/[\w.+-]+|audio\/[\w.+-]+)$/.test(mime) ? mime : padrao;
+  const tamanho = Number(r.headers.get("Content-Length") || 0);
+  // Com tamanho conhecido grava em fluxo, sem carregar o vídeo na memória.
+  const corpo = tamanho ? r.body.pipeThrough(new FixedLengthStream(tamanho)) : await r.arrayBuffer();
+  await env.MIDIAS.put(`${id}/${n}`, corpo, { httpMetadata: { contentType } });
+}
+
+// Só entrega depois de guardar. Se a cópia falhar, /media tenta de novo ao abrir.
+async function entregar(env, controle, id, tipo, url) {
+  if (!url.startsWith("texto:")) {
+    await Promise.all(url.split("\n").map(async (u, n) => {
+      try {
+        await guardar(env, id, n, tipo, u);
+      } catch (e) {
+        await controle.registrar(id, "arquivo", `não foi guardado no R2: ${e?.message || e}`);
+      }
+    }));
+  }
+  return controle.concluir(id, url);
 }
 
 const rotulo = (url) =>
@@ -425,7 +452,7 @@ async function gerar(request, env, controle, pessoa, origem) {
     const { rota, corpo } = modelo.montar(b.modelo, dados, refs);
     const resposta = await postML(env, baseML(env) + rota, corpo);
     const r = interpretar(resposta);
-    if (r.estado === "pronto") return paraSite(await controle.concluir(vaga.id, r.url), origem);
+    if (r.estado === "pronto") return paraSite(await entregar(env, controle, vaga.id, tipo, r.url), origem);
     if (r.estado === "falhou") {
       throw r.temporario ? new Falha("A ModelsLab está ocupada. Tente em alguns segundos.", 503, r.motivo) : new Falha(mensagemPublica(r.motivo), 502, r.motivo);
     }
@@ -439,25 +466,26 @@ async function gerar(request, env, controle, pessoa, origem) {
   }
 }
 
-// Repassa o arquivo com CORS, para o site conseguir salvar e baixar.
-async function midia(request, controle, caminho) {
-  const [id, n = "0"] = caminho.split("/");
+// Entrega o arquivo guardado, com CORS, para o site conseguir salvar e baixar.
+async function midia(request, env, controle, caminho) {
+  const [, id, n = "0"] = /^([\w-]+)(?:\/(\d+))?$/.exec(caminho) || [];
+  if (!id) return new Response("404", { status: 404, headers: CORS });
+  const cache = { ...CORS, "Cache-Control": "public, max-age=31536000, immutable" };
+  const pronto = await servirArquivo(request, env.MIDIAS, `${id}/${n}`, cache);
+  if (pronto) return pronto;
   const job = await controle.ler(id);
   if (job?.url?.startsWith("texto:")) {
     return new Response(job.url.slice(6), { headers: { ...CORS, "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" } });
   }
   const url = job?.url?.split("\n")[Number(n)];
   if (!url) return new Response("404", { status: 404, headers: CORS });
-  const range = request.headers.get("Range");
-  const r = await fetch(url, { method: request.method, headers: range ? { Range: range } : {} });
-  if (!r.ok && r.status !== 416) await controle.registrar(id, "arquivo", `o resultado não abriu (HTTP ${r.status})`);
-  const headers = new Headers(CORS);
-  for (const h of ["Content-Length", "Content-Range", "Accept-Ranges"]) if (r.headers.get(h)) headers.set(h, r.headers.get(h));
-  const mime = r.headers.get("Content-Type") || "";
-  const padrao = { video: "video/mp4", audio: "audio/mpeg", texto: "text/plain; charset=utf-8" }[job.tipo] || "image/png";
-  headers.set("Content-Type", job.tipo !== "texto" && /^(image\/(png|jpeg|webp)|video\/|audio\/)/.test(mime) ? mime : padrao);
-  headers.set("X-Content-Type-Options", "nosniff");
-  return new Response(r.body, { status: r.status, headers });
+  try {
+    await guardar(env, id, Number(n), job.tipo, url);
+  } catch (e) {
+    await controle.registrar(id, "arquivo", `não foi guardado no R2: ${e?.message || e}`);
+    return new Response("O arquivo não abriu.", { status: 502, headers: { ...CORS, "Cache-Control": "no-store" } });
+  }
+  return servirArquivo(request, env.MIDIAS, `${id}/${n}`, cache);
 }
 
 export default {
@@ -468,8 +496,8 @@ export default {
     const controle = env.CONTROLE.get(env.CONTROLE.idFromName("equipe"));
     try {
       if (pathname === "/" && leitura) return json({ ok: true, service: "UNIC AI" });
-      if (pathname.startsWith("/media/") && leitura) return await midia(request, controle, pathname.slice(7));
-      if (pathname.startsWith("/ref/") && leitura) return await servirArquivo(request, env, pathname.slice(5));
+      if (pathname.startsWith("/media/") && leitura) return await midia(request, env, controle, pathname.slice(7));
+      if (pathname.startsWith("/ref/") && leitura) return (await servirArquivo(request, env.ARQUIVOS, pathname.slice(5))) || new Response("404", { status: 404 });
       if (pathname === "/entrar" && request.method === "POST") return json({ nome: await autenticar(request, env, controle) });
       if (pathname === "/enviar" && request.method === "POST") {
         await autenticar(request, env, controle);

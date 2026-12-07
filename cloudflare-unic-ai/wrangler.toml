@@ -23,6 +23,11 @@ AUDIOS_DIA = "200"      # equipe toda; transcrições têm contagem própria, co
 binding = "ARQUIVOS"
 bucket_name = "unic-ai-arquivos"
 
+# Resultados das gerações, no arquivo original e sem prazo para apagar.
+[[r2_buckets]]
+binding = "MIDIAS"
+bucket_name = "unic-ai-midias"
+
 [durable_objects]
 bindings = [{ name = "CONTROLE", class_name = "Controle" }]
 
