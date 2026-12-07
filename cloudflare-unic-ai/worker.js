@@ -368,7 +368,7 @@ export class Controle extends DurableObject {
   usoDoDia(pessoa, tipo) {
     const inicioDia = Math.floor((Date.now() - 3 * HORA) / (24 * HORA)) * 24 * HORA + 3 * HORA; // meia-noite de Brasília
     const usados = this.sql.exec("SELECT COUNT(*) AS n FROM jobs WHERE pessoa = ? AND tipo = ? AND estado <> 'falhou' AND criado >= ?", pessoa, tipo, inicioDia).one().n;
-    const limite = { video: numero(this.env.VIDEOS_DIA, 80), imagem: numero(this.env.IMAGENS_DIA, 400), gpt: numero(this.env.GPT_DIA, 60) }[tipo] ?? numero(this.env.AUDIOS_DIA, 200);
+    const limite = { video: numero(this.env.VIDEOS_DIA, 80), imagem: numero(this.env.IMAGENS_DIA, 400), gpt: numero(this.env.GPT_DIA, 30) }[tipo] ?? numero(this.env.AUDIOS_DIA, 200);
     return { tipo, usados, limite };
   }
   uso(pessoa) {
