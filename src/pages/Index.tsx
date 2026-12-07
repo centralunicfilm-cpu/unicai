@@ -28,7 +28,7 @@ const tools = [
 ];
 
 export default function Index() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#0B0B0D] text-white">
@@ -79,7 +79,7 @@ export default function Index() {
               <p className="text-sm font-light tracking-wide">
                 Bem-vindo,{" "}
                 <span className="text-primary font-medium">
-                  {user.email?.split("@")[0]}
+                  {profile?.full_name || user.email?.split("@")[0]}
                 </span>
               </p>
             </div>

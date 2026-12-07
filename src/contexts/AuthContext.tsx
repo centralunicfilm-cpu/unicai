@@ -68,6 +68,7 @@ const AuthContext = createContext<AuthContextType>({
 const LOCAL_ACCOUNT_KEY = "unicfilm.local.accounts";
 const LOCAL_SESSION_KEY = "unicfilm.local.session";
 const ADMIN_EMAIL = "canalderespeito@gmail.com";
+const ADMIN_NAME = "Jonathan";
 const MAX_USERS = 5;
 
 const hashSecret = async (value: string) => {
@@ -131,7 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const passwordHash = await hashSecret("910710");
       const seed: StoredAccount = {
         id: "admin-master-1",
-        name: "Admin",
+        name: ADMIN_NAME,
         email: ADMIN_EMAIL,
         passwordHash,
         role: "admin_master",
@@ -143,10 +144,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const next = [...accounts, seed].slice(0, Math.max(accounts.length + 1, MAX_USERS + 1));
       writeAccounts(next);
       setAccountsTick((t) => t + 1);
-    } else if (admin.role !== "admin_master" || admin.status !== "active") {
+    } else if (admin.role !== "admin_master" || admin.status !== "active" || admin.name === "Admin") {
       writeAccounts(accounts.map((a) =>
         a.email.toLowerCase() === ADMIN_EMAIL
-          ? { ...a, role: "admin_master" as const, status: "active" as const }
+          ? { ...a, name: a.name === "Admin" ? ADMIN_NAME : a.name, role: "admin_master" as const, status: "active" as const }
           : a
       ));
       setAccountsTick((t) => t + 1);
