@@ -364,7 +364,7 @@ export default function Network() {
           {cloud.state === "on" ? (
             <div className="space-y-4">
               <p className="text-xs text-[hsl(var(--text-dim))]">
-                Conectado ao relay <strong className="text-[hsl(var(--text-primary))]">{cloud.host}</strong> • {cloud.clients.length + 1} online. Chat e imagens sincronizam entre redes; vídeos ficam locais.
+                Conectado ao relay <strong className="text-[hsl(var(--text-primary))]">{cloud.host}</strong> • {cloud.clients.length} online. Chat e imagens sincronizam entre redes; vídeos ficam locais.
               </p>
               <button onClick={handleCloudDisconnect} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-white/70 hover:text-white transition-colors">
                 <Unplug className="w-4 h-4" /> DESCONECTAR

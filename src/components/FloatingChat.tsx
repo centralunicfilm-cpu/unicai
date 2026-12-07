@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { downloadOriginalMedia } from "@/lib/sharedMedia";
 import { resolveChat, sendChatMessage, subscribeChat, type ResolvedChatMessage } from "@/lib/localChat";
 import { forwardChatToHost, lanConnect, lanConnected, lanState, savedLanHost, savedLanPin, subscribeLan } from "@/lib/lanSync";
-import { cloudConnect, cloudConnected, cloudState, DEFAULT_CLOUD_HOST, forwardChatToCloud, savedCloudHost, savedCloudSecret, subscribeCloud } from "@/lib/cloudSync";
+import { cloudConnect, cloudConnected, cloudState, DEFAULT_CLOUD_HOST, forwardChatToCloud, pendingChatIds, savedCloudHost, savedCloudSecret, subscribeCloud } from "@/lib/cloudSync";
 import { fileToDataUrl } from "@/lib/runware";
 
 interface Message {
@@ -338,6 +338,8 @@ const FloatingChat = forwardRef<HTMLDivElement>(function FloatingChat(_props, re
 
     if (!user) return null;
 
+    const pending = pendingChatIds();
+
     return (
         <div ref={ref} className="fixed bottom-6 right-6 z-[60] flex flex-col items-end gap-4 pointer-events-none">
             {isOpen && (
@@ -366,7 +368,7 @@ const FloatingChat = forwardRef<HTMLDivElement>(function FloatingChat(_props, re
                                     {lanInfo.state === "on"
                                         ? `Rede • ${lanInfo.clients.length + 1} online`
                                         : cloudInfo.state === "on"
-                                            ? `Online • ${cloudInfo.clients.length + 1}`
+                                            ? `Online • ${cloudInfo.clients.length}`
                                             : "Chat geral • neste Mac"}
                                 </p>
                             </div>
@@ -432,6 +434,7 @@ const FloatingChat = forwardRef<HTMLDivElement>(function FloatingChat(_props, re
                                                         <span className="text-[9px] font-bold text-white/50 uppercase tracking-[0.16em]">{msg.full_name || "Usuário"}</span>
                                                         <span className="text-[8px] text-white/20 uppercase tracking-[0.1em]">
                                                             {new Date(msg.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                                                            {pending.includes(msg.id) && " · enviando…"}
                                                         </span>
                                                     </div>
 

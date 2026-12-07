@@ -2,12 +2,13 @@
 // Imagens viajam (R2); VÍDEOS NÃO — só metadados, o arquivo fica local.
 // Auth: código da equipe (TEAM_SECRET do Worker).
 
-import { mergeChatMessage, type ChatMessage } from "./localChat";
+import { listChat, mergeChatMessage, type ChatMessage } from "./localChat";
 import { mergeGalleryItem, type LocalGalleryItem } from "./localGallery";
 import { applyRemoteMeta, type MediaMeta } from "./mediaMeta";
 import { loadBlobDataUrl } from "./mediaCache";
 
 const CLOUD_HOST_KEY = "unicfilm.local.cloud.host";
+const OUTBOX_KEY = "unicfilm.local.chat.outbox";
 const CLOUD_SECRET_KEY = "unicfilm.local.cloud.secret";
 
 // URL pública do relay (não é segredo) — o código da equipe é o que protege.
@@ -68,14 +69,80 @@ function setState(next: CloudState) {
   emitCloud();
 }
 
-function scheduleReconnect(secret: string) {
+// ---------- Entrega do chat ----------
+// O relay esquece quem está conectado depois de uns 10 s sem movimento e recusa as mensagens
+// ("Não autenticado."). Por isso: um sinal a cada 5 s, reconexão quando ele esquece, e cada
+// mensagem fica na fila até o relay devolvê-la, que é a prova de que chegou.
+const HEARTBEAT = 5000;
+const attempts = new Map<string, number>();
+
+function outbox(): string[] {
+  try {
+    const ids = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    return Array.isArray(ids) ? ids : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOutbox(ids: string[]) {
+  try {
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(ids.slice(-100)));
+  } catch {
+    /* ignora */
+  }
+  emitCloud();
+}
+
+/** Mensagens que ainda não chegaram ao relay. */
+export function pendingChatIds(): string[] {
+  return outbox();
+}
+
+function delivered(ids: string[]) {
+  const before = outbox();
+  const after = before.filter((id) => !ids.includes(id));
+  if (after.length !== before.length) saveOutbox(after);
+}
+
+function reconnectNow(socket: WebSocket) {
+  if (ws !== socket) return;
+  const { onclose } = socket;
+  try {
+    socket.close();
+  } catch {
+    /* ignora */
+  }
+  // Conexão morta pode levar minutos para avisar que fechou: não esperamos.
+  onclose?.call(socket, new CloseEvent("close"));
+}
+
+async function postChat(msg: ChatMessage) {
+  const socket = ws;
+  const tries = attempts.get(msg.id) || 0;
+  if (!socket || !cloudConnected() || tries >= 5) return;
+  attempts.set(msg.id, tries + 1);
+  const dataUrl = msg.mediaType === "image" ? await loadBlobDataUrl(`chat-${msg.id}`) : null;
+  if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ t: "chat-post", msg, dataUrl }));
+  window.setTimeout(() => {
+    if (outbox().includes(msg.id)) reconnectNow(socket);
+  }, dataUrl ? 45000 : 6000);
+}
+
+function flushOutbox() {
+  const ids = outbox();
+  if (ids.length) for (const msg of listChat().filter((m) => ids.includes(m.id))) void postChat(msg);
+}
+
+function scheduleReconnect(secret: string, delay = 10000) {
   if (!wantConnection || reconnectTimer !== null) return;
   reconnectTimer = window.setTimeout(() => {
     reconnectTimer = null;
     if (wantConnection && connState !== "on") {
       void openSocket(secret);
     }
-  }, 10000);
+  }, delay);
 }
 
 function normalizeHost(input: string): string {
@@ -96,6 +163,22 @@ async function openSocket(secret: string): Promise<string | null> {
       const socket = new WebSocket(`wss://${workerHost}/ws`);
       ws = socket;
       setState("connecting");
+      let wasOn = false;
+      let waitingPong = false;
+      const beat = () => {
+        if (!wasOn || socket.readyState !== WebSocket.OPEN) return;
+        if (waitingPong) return reconnectNow(socket);
+        waitingPong = true;
+        socket.send(JSON.stringify({ t: "ping" }));
+        // O ping responde até para quem foi esquecido; este aqui volta com erro nesse caso.
+        socket.send(JSON.stringify({ t: "check" }));
+      };
+      const heartbeat = window.setInterval(beat, HEARTBEAT);
+      // Em segundo plano o navegador atrasa o sinal; ao voltar para a aba, confere na hora.
+      const onVisible = () => {
+        if (document.visibilityState === "visible" && !waitingPong) beat();
+      };
+      document.addEventListener("visibilitychange", onVisible);
 
       const timeout = window.setTimeout(() => {
         try {
@@ -112,6 +195,8 @@ async function openSocket(secret: string): Promise<string | null> {
       };
 
       socket.onmessage = async (event) => {
+        if (ws !== socket) return;
+        waitingPong = false;
         let msg: any;
         try {
           msg = JSON.parse(String(event.data));
@@ -165,10 +250,15 @@ async function openSocket(secret: string): Promise<string | null> {
               });
             }
           }
+          if (ws !== socket) return;
+          wasOn = true;
           setState("on");
           done(null);
+          delivered(((msg.chat || []) as any[]).map((m) => String(m.id)));
+          flushOutbox();
         } else if (msg.t === "chat-new" && msg.msg) {
           const m = msg.msg;
+          delivered([String(m.id)]);
           await mergeChatMessage(
             {
               id: String(m.id),
@@ -203,6 +293,8 @@ async function openSocket(secret: string): Promise<string | null> {
           emitCloud();
         } else if (msg.t === "pong") {
           /* vivo */
+        } else if (msg.t === "error" && connState === "on" && msg.message === "Não autenticado.") {
+          reconnectNow(socket);
         } else if (msg.t === "error" && connState !== "on") {
           window.clearTimeout(timeout);
           try {
@@ -217,7 +309,7 @@ async function openSocket(secret: string): Promise<string | null> {
 
       socket.onerror = () => {
         window.clearTimeout(timeout);
-        if (connState !== "on") {
+        if (ws === socket && connState !== "on") {
           setState("off");
           done("Não foi possível alcançar o relay. Confira a URL.");
         }
@@ -225,12 +317,16 @@ async function openSocket(secret: string): Promise<string | null> {
 
       socket.onclose = () => {
         window.clearTimeout(timeout);
-        if (ws === socket) ws = null;
+        window.clearInterval(heartbeat);
+        document.removeEventListener("visibilitychange", onVisible);
+        // Aviso atrasado de uma conexão antiga não derruba a nova.
+        if (ws !== socket) return done("Conexão substituída.");
+        ws = null;
         cloudClients = [];
         cloudAuthed = false;
         if (wantConnection) {
           setState("off");
-          scheduleReconnect(secret);
+          scheduleReconnect(secret, wasOn ? 500 : 10000);
         } else {
           setState("off");
         }
@@ -317,14 +413,9 @@ export function cloudAdminRotate(adminSecret: string, newSecret: string): Promis
 
 // Envia mensagem já salva localmente para o relay espalhar (imagem ≤8MB; vídeo só metadados).
 export function forwardChatToCloud(msg: ChatMessage) {
-  if (!cloudConnected() || !ws) return;
-  void (async () => {
-    let dataUrl: string | null = null;
-    if (msg.mediaType === "image") {
-      dataUrl = await loadBlobDataUrl(`chat-${msg.id}`);
-    }
-    ws?.send(JSON.stringify({ t: "chat-post", msg, dataUrl }));
-  })();
+  // Sem conexão, sai sozinha quando ela voltar.
+  saveOutbox([...outbox(), msg.id]);
+  void postChat(msg);
 }
 
 // Envia título/tags de uma imagem para a equipe.
