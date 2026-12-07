@@ -237,3 +237,8 @@ export interface UnicFailure {
 export async function listUnicFailures(): Promise<UnicFailure[]> {
   return (await call("/falhas", unicCode())).falhas;
 }
+
+export async function runArchitecture(args: { model: string; images: string[]; prompt: string; scenario?: string }): Promise<string> {
+  const [{ url }] = await run({ modelo: args.model, referencias: args.images, prompt: args.prompt, cenario: args.scenario });
+  return url;
+}

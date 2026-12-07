@@ -16,6 +16,12 @@ const MODELOS = {
   "flux-2-dev": { tipo: "imagem", montar: imagem },
   "z-image-turbo": { tipo: "imagem", montar: imagem },
   "background-remover-1": { tipo: "imagem", semPrompt: true, montar: removerFundo },
+  "interior": { tipo: "imagem", semPrompt: true, montar: arquitetura },
+  "Interior-Mixer": { tipo: "imagem", semPrompt: true, montar: arquitetura },
+  "scenario-changer": { tipo: "imagem", semPrompt: true, montar: arquitetura },
+  "floor-planning": { tipo: "imagem", semPrompt: true, montar: arquitetura },
+  "sketch-renderer": { tipo: "imagem", semPrompt: true, montar: arquitetura },
+  "interior_object_removal": { tipo: "imagem", semPrompt: true, montar: removerObjeto },
   "h3-minimax-t2v-fast": { tipo: "video", montar: h3Texto },
   "h3-minimax-ref-to-video-fast": { tipo: "video", montar: h3Referencias },
   "ltx-2.3": { tipo: "video", montar: ltx },
@@ -60,6 +66,61 @@ function imagem(modelo, d, refs) {
 function removerFundo(modelo, d, refs) {
   if (refs.length !== 1) throw new Falha("Envie uma imagem para remover o fundo.");
   return { rota: "image_editing/removebg_mask", corpo: { model_id: modelo, image: refs[0], only_mask: false, inverse_mask: false, base64: "no" } };
+}
+
+// Arquitetura e Decoração: parâmetros testados ao vivo no outro app.
+const ARQ_NEGATIVO = "blurry, low resolution, bad lighting, poorly drawn furniture, distorted proportions, messy room, unrealistic colors, low detail, pixelated, artifacts, oversaturated, cartoonish, out of frame, duplicate objects";
+// "dessert" é assim mesmo na API.
+const CENARIOS = { plain: "plain", beach: "beach", desert: "dessert", taiga: "taiga" };
+const ARQUITETURA = {
+  "interior": {
+    rota: "interior/make",
+    base: "Ultra-realistic interior design photo of the same room, same walls, windows and perspective. ",
+    extra: { strength: 0.7, guidance_scale: 7.5, negative_prompt: ARQ_NEGATIVO },
+  },
+  "Interior-Mixer": {
+    rota: "interior/interior_mixer",
+    base: "Add the object from the object image to a good position in the room image, realistic scale, lighting and shadows. ",
+    extra: { width: 1024, height: 1024 },
+  },
+  "scenario-changer": {
+    rota: "interior/scenario_changer",
+    base: "Same house exterior, same architecture, realistic photo, natural light. ",
+    extra: { strength: 0.99, guidance_scale: 7.5, num_inference_steps: 31, negative_prompt: ARQ_NEGATIVO },
+  },
+  "floor-planning": {
+    rota: "interior/floor_planning",
+    base: "Rendered floor plan of the layout, top view, white background, furnished rooms, realistic textures, best quality. ",
+    extra: { strength: 0.7, guidance_scale: 8, scenario: "plain" },
+  },
+  "sketch-renderer": {
+    rota: "interior/sketch_rendering",
+    base: "Ultra-realistic architectural photo of this sketch, real materials, natural light. ",
+    extra: { strength: 0.45, guidance_scale: 7.5, num_inference_steps: 31 },
+  },
+};
+
+function arquitetura(modelo, d, refs) {
+  const f = ARQUITETURA[modelo];
+  const objeto = modelo === "Interior-Mixer";
+  if (refs.length !== (objeto ? 2 : 1)) throw new Falha(objeto ? "Envie a foto do ambiente e a do objeto." : "Envie uma imagem.");
+  return {
+    rota: f.rota,
+    corpo: {
+      model_id: modelo,
+      init_image: refs[0],
+      prompt: (f.base + d.prompt).slice(0, 2000),
+      ...f.extra,
+      ...(objeto ? { object_image: refs[1] } : {}),
+      ...(modelo === "scenario-changer" ? { scenario: Object.hasOwn(CENARIOS, d.cenario) ? CENARIOS[d.cenario] : "plain" } : {}),
+    },
+  };
+}
+
+function removerObjeto(modelo, d, refs) {
+  if (refs.length !== 1) throw new Falha("Envie uma imagem.");
+  if (!d.prompt) throw new Falha("Escreva o que deve sair da foto.");
+  return { rota: "interior/object_removal", corpo: { model_id: modelo, init_image: refs[0], object_name: d.prompt.slice(0, 300) } };
 }
 
 // Sem isto o H3 costuma inventar narração quando o prompt não pede fala.
@@ -344,6 +405,7 @@ async function gerar(request, env, controle, pessoa, origem) {
     duracao: b.duracao,
     primeiroQuadro: b.primeiroQuadro === true,
     idioma: b.idioma,
+    cenario: String(b.cenario || ""),
     arquivo: typeof b.arquivo === "string" && b.arquivo.startsWith(`${origem}/ref/`) ? b.arquivo : null, // só o que foi enviado aqui
   };
   modelo.montar(b.modelo, dados, entradas); // valida antes de ocupar vaga

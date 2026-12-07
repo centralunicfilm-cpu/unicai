@@ -15,6 +15,7 @@ import VideoGen from "./pages/VideoGen";
 import ThumbnailGen from "./pages/ThumbnailGen";
 import ScriptWriter from "./pages/ScriptWriter";
 import YoutubeDownloader from "./pages/YoutubeDownloader";
+import Architecture from "./pages/Architecture";
 import BgRemover from "./pages/BgRemover";
 import Transcription from "./pages/Transcription";
 import Narration from "./pages/Narration";
@@ -88,6 +89,7 @@ function AppRoutes() {
           <Route path="/youtube-downloader" element={<YoutubeDownloader />} />
           <Route path="/transcription" element={<Transcription />} />
           <Route path="/narration" element={<Narration />} />
+          <Route path="/arquitetura" element={<Architecture />} />
           <Route path="/bg-remover" element={<BgRemover />} />
           <Route path="/audio-cleaner" element={<AudioCleaner />} />
           <Route path="/my-space" element={<MySpace />} />

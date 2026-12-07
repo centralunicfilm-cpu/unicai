@@ -12,6 +12,7 @@ import {
   Music,
   ArrowDown,
   Paintbrush,
+  Armchair,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import PublicGallery from "@/components/PublicGallery";
@@ -21,6 +22,7 @@ const tools = [
   { icon: Video, title: "Gerar Vídeo", description: "Transforme textos e ideias em vídeos cinematográficos com IA.", badge: "IA", path: "/video-gen" },
   { icon: Paintbrush, title: "Gerar Thumbnail", description: "Gere thumbnails de alto impacto que maximizam o CTR.", badge: "IA", path: "/thumbnail-gen" },
   { icon: Youtube, title: "Baixar do YouTube", description: "Baixe vídeos e áudios do YouTube em alta qualidade.", path: "/youtube-downloader" },
+  { icon: Armchair, title: "Arquitetura e Decoração", description: "Redecore ambientes, troque cenários e renderize plantas e esboços.", badge: "IA", path: "/arquitetura" },
   { icon: Scissors, title: "Remover Fundo", description: "Recorte imagens com fundo transparente.", badge: "IA", path: "/bg-remover" },
   { icon: FileText, title: "Transcrição", description: "Transforme áudio e vídeo em texto.", badge: "IA", path: "/transcription" },
   { icon: Music, title: "Limpeza de Áudio", description: "Separe a voz da música em áudios e vídeos.", path: "/audio-cleaner" },
